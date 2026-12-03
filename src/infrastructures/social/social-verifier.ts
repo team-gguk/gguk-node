@@ -2,6 +2,7 @@ import { HttpStatus, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
   createRemoteJWKSet,
+  decodeJwt,
   errors,
   importPKCS8,
   type JWTPayload,
@@ -48,11 +49,22 @@ const INVALID_TOKEN_ERRORS = [
   errors.JWTClaimValidationFailed,
   errors.JWSSignatureVerificationFailed,
   errors.JOSEAlgNotAllowed,
+  errors.JOSENotSupported,
   errors.JWSInvalid,
   errors.JWTInvalid,
   errors.JWKSNoMatchingKey,
   errors.JWKSMultipleMatchingKeys,
 ] as const;
+
+/** Apple 토큰 엔드포인트가 돌려주는 오류 본문. 로그용으로만 쓴다. */
+type AppleError = { code?: string; description?: string };
+
+function formatAppleError(status: number, error: AppleError): string {
+  const code = error.code ? ` ${error.code}` : "";
+  const description = error.description ? ` (${error.description})` : "";
+
+  return `${status}${code}${description}`;
+}
 
 /**
  * 소셜 제공자가 발급한 ID 토큰이 진짜인지, 누구 것인지 확인한다.
@@ -96,16 +108,18 @@ export class SocialVerifier {
       return;
     }
 
-    const errorCode = await this.readAppleError(response);
+    const error = await this.readAppleError(response);
     // 이미 해제됐거나 만료된 토큰은 "연결 없음"이라는 목적이 달성된 상태로 본다.
-    if (errorCode === "invalid_grant") {
-      this.logger.warn(`Apple 토큰이 이미 무효입니다 (${response.status}).`);
+    if (error.code === "invalid_grant") {
+      this.logger.warn(
+        `Apple 토큰이 이미 무효입니다 (${formatAppleError(response.status, error)}).`,
+      );
       return;
     }
 
     throw this.providerUnavailable(
       "apple",
-      new Error(`revoke 실패: ${response.status} ${errorCode ?? ""}`.trim()),
+      new Error(`revoke 실패: ${formatAppleError(response.status, error)}`),
     );
   }
 
@@ -143,6 +157,7 @@ export class SocialVerifier {
     const appleRefreshToken = await this.exchangeAppleCode(
       authorizationCode,
       clientId,
+      sub,
     );
 
     return {
@@ -163,6 +178,8 @@ export class SocialVerifier {
         issuer: ISSUERS[provider],
         audience,
         algorithms: ID_TOKEN_ALGORITHMS,
+        // jose는 exp가 있을 때만 검사하므로 없는 토큰을 명시적으로 거절한다.
+        requiredClaims: ["exp"],
       });
 
       return payload;
@@ -193,6 +210,7 @@ export class SocialVerifier {
   private async exchangeAppleCode(
     authorizationCode: string,
     clientId: string,
+    expectedSub: string,
   ): Promise<string> {
     const clientSecret = await this.createAppleClientSecret(clientId);
     const response = await this.requestApple(APPLE_TOKEN_URL, {
@@ -203,32 +221,58 @@ export class SocialVerifier {
     });
 
     if (!response.ok) {
-      const errorCode = await this.readAppleError(response);
+      const error = await this.readAppleError(response);
 
       // 만료·재사용된 코드처럼 사용자 입력 문제만 401로 돌려준다.
-      if (errorCode === "invalid_grant") {
+      if (error.code === "invalid_grant") {
         throw this.invalidToken(
           "apple",
-          new Error(`code 교환 실패: ${errorCode}`),
+          new Error(
+            `code 교환 실패: ${formatAppleError(response.status, error)}`,
+          ),
         );
       }
 
       throw this.providerUnavailable(
         "apple",
         new Error(
-          `code 교환 실패: ${response.status} ${errorCode ?? ""}`.trim(),
+          `code 교환 실패: ${formatAppleError(response.status, error)}`,
         ),
       );
     }
 
     const body = (await response.json().catch(() => null)) as {
       refresh_token?: unknown;
+      id_token?: unknown;
     } | null;
 
     if (typeof body?.refresh_token !== "string" || !body.refresh_token) {
       throw this.providerUnavailable(
         "apple",
         new Error("code 교환 응답에 refresh_token이 없습니다."),
+      );
+    }
+
+    if (typeof body.id_token !== "string" || !body.id_token) {
+      throw this.providerUnavailable(
+        "apple",
+        new Error("code 교환 응답에 id_token이 없습니다."),
+      );
+    }
+
+    // TLS로 Apple에서 직접 받은 응답이라 서명 검증 없이 sub만 대조한다.
+    let idTokenPayload: JWTPayload;
+
+    try {
+      idTokenPayload = decodeJwt(body.id_token);
+    } catch (error) {
+      throw this.providerUnavailable("apple", error);
+    }
+
+    if (idTokenPayload.sub !== expectedSub) {
+      throw this.invalidToken(
+        "apple",
+        new Error("code 교환 응답의 sub가 ID 토큰과 다릅니다."),
       );
     }
 
@@ -239,26 +283,25 @@ export class SocialVerifier {
     const keyId = this.requireValue("APPLE_KEY_ID", "apple");
     const teamId = this.requireValue("IOS_TEAM_ID", "apple");
     const encodedPrivateKey = this.requireValue("APPLE_PRIVATE_KEY", "apple");
-
-    let privateKey: CryptoKey;
+    const issuedAt = Math.floor(Date.now() / 1000);
 
     try {
-      const pem = Buffer.from(encodedPrivateKey, "base64").toString("utf8");
-      privateKey = await importPKCS8(pem, "ES256");
+      const pem = Buffer.from(encodedPrivateKey, "base64")
+        .toString("utf8")
+        .trim();
+      const privateKey = await importPKCS8(pem, "ES256");
+
+      return await new SignJWT({})
+        .setProtectedHeader({ alg: "ES256", kid: keyId })
+        .setIssuer(teamId)
+        .setAudience(APPLE_AUDIENCE)
+        .setSubject(clientId)
+        .setIssuedAt(issuedAt)
+        .setExpirationTime(issuedAt + APPLE_CLIENT_SECRET_TTL_SECONDS)
+        .sign(privateKey);
     } catch (error) {
       throw this.providerUnavailable("apple", error);
     }
-
-    const issuedAt = Math.floor(Date.now() / 1000);
-
-    return new SignJWT({})
-      .setProtectedHeader({ alg: "ES256", kid: keyId })
-      .setIssuer(teamId)
-      .setAudience(APPLE_AUDIENCE)
-      .setSubject(clientId)
-      .setIssuedAt(issuedAt)
-      .setExpirationTime(issuedAt + APPLE_CLIENT_SECRET_TTL_SECONDS)
-      .sign(privateKey);
   }
 
   private async requestApple(
@@ -277,15 +320,22 @@ export class SocialVerifier {
     }
   }
 
-  private async readAppleError(
-    response: Response,
-  ): Promise<string | undefined> {
+  private async readAppleError(response: Response): Promise<AppleError> {
     try {
-      const body = (await response.json()) as { error?: unknown };
+      const body = (await response.json()) as {
+        error?: unknown;
+        error_description?: unknown;
+      };
 
-      return typeof body.error === "string" ? body.error : undefined;
+      return {
+        code: typeof body.error === "string" ? body.error : undefined,
+        description:
+          typeof body.error_description === "string"
+            ? body.error_description
+            : undefined,
+      };
     } catch {
-      return undefined;
+      return {};
     }
   }
 

@@ -7,6 +7,7 @@ import {
   type GenerateKeyPairResult,
   generateKeyPair,
   type JWK,
+  jwtVerify,
   SignJWT,
 } from "jose";
 import type { Env } from "../../config/env.schema";
@@ -33,13 +34,14 @@ const originalFetch = globalThis.fetch;
 
 let idTokenKeys: GenerateKeyPairResult;
 let otherIdTokenKeys: GenerateKeyPairResult;
+let appleClientKeys: GenerateKeyPairResult;
 let applePrivateKey: string;
 let idTokenJwk: JWK;
 
 beforeAll(async () => {
   idTokenKeys = await generateKeyPair("RS256");
   otherIdTokenKeys = await generateKeyPair("RS256");
-  const appleClientKeys = await generateKeyPair("ES256", {
+  appleClientKeys = await generateKeyPair("ES256", {
     extractable: true,
   });
   applePrivateKey = Buffer.from(
@@ -64,7 +66,7 @@ function mockFetch(
   handler: (url: string, init?: RequestInit) => Response | Promise<Response>,
 ): void {
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
-    Promise.resolve(handler(String(input), init))) as typeof fetch;
+    Promise.resolve().then(() => handler(String(input), init))) as typeof fetch;
 }
 
 afterEach(() => {
@@ -163,6 +165,43 @@ describe("SocialVerifier", () => {
         audience: GOOGLE_CLIENT_ID,
         expiresAt: Math.floor(Date.now() / 1000) - 60,
       });
+
+      await expectAppException(
+        verifier.verify({ provider: "google", idToken }),
+        "INVALID_SOCIAL_TOKEN",
+        HttpStatus.UNAUTHORIZED,
+      );
+    });
+
+    it("exp가 없는 토큰은 INVALID_SOCIAL_TOKEN", async () => {
+      mockFetch(() => jwksResponse());
+      const verifier = createVerifier();
+      const idToken = await new SignJWT({})
+        .setProtectedHeader({ alg: "RS256", kid: KID })
+        .setIssuer(GOOGLE_ISSUER)
+        .setAudience(GOOGLE_CLIENT_ID)
+        .setSubject("social-sub")
+        .setIssuedAt()
+        .sign(idTokenKeys.privateKey);
+
+      await expectAppException(
+        verifier.verify({ provider: "google", idToken }),
+        "INVALID_SOCIAL_TOKEN",
+        HttpStatus.UNAUTHORIZED,
+      );
+    });
+
+    it("알 수 없는 crit 헤더가 있으면 INVALID_SOCIAL_TOKEN", async () => {
+      mockFetch(() => jwksResponse());
+      const verifier = createVerifier();
+      const idToken = await new SignJWT({})
+        .setProtectedHeader({ alg: "RS256", kid: KID, crit: ["x"], x: 1 })
+        .setIssuer(GOOGLE_ISSUER)
+        .setAudience(GOOGLE_CLIENT_ID)
+        .setSubject("social-sub")
+        .setIssuedAt()
+        .setExpirationTime("5m")
+        .sign(idTokenKeys.privateKey, { crit: { x: true } });
 
       await expectAppException(
         verifier.verify({ provider: "google", idToken }),
@@ -288,7 +327,12 @@ describe("SocialVerifier", () => {
 
   describe("Apple", () => {
     it("ID 토큰을 검증하고 코드를 refresh 토큰으로 교환한다", async () => {
-      mockFetch((url, init) => {
+      const idToken = await signIdToken({
+        issuer: APPLE_ISSUER,
+        audience: APPLE_BUNDLE_ID,
+        subject: "apple-sub",
+      });
+      mockFetch(async (url, init) => {
         if (url === APPLE_JWKS_URL) {
           return jwksResponse();
         }
@@ -300,22 +344,23 @@ describe("SocialVerifier", () => {
           expect(params.get("client_id")).toBe(APPLE_BUNDLE_ID);
 
           const clientSecret = params.get("client_secret") ?? "";
-          const [encodedHeader, encodedPayload] = clientSecret.split(".");
-          const header = JSON.parse(
-            Buffer.from(encodedHeader, "base64url").toString("utf8"),
+          const { protectedHeader } = await jwtVerify(
+            clientSecret,
+            appleClientKeys.publicKey,
+            {
+              issuer: APPLE_TEAM_ID,
+              audience: APPLE_AUDIENCE,
+              subject: APPLE_BUNDLE_ID,
+              algorithms: ["ES256"],
+            },
           );
-          const payload = JSON.parse(
-            Buffer.from(encodedPayload, "base64url").toString("utf8"),
-          );
-          expect(header).toMatchObject({ alg: "ES256", kid: APPLE_KEY_ID });
-          expect(payload).toMatchObject({
-            iss: APPLE_TEAM_ID,
-            aud: APPLE_AUDIENCE,
-            sub: APPLE_BUNDLE_ID,
-          });
+          expect(protectedHeader.kid).toBe(APPLE_KEY_ID);
 
           return new Response(
-            JSON.stringify({ refresh_token: "apple-refresh-token" }),
+            JSON.stringify({
+              refresh_token: "apple-refresh-token",
+              id_token: idToken,
+            }),
             { headers: { "content-type": "application/json" } },
           );
         }
@@ -324,11 +369,6 @@ describe("SocialVerifier", () => {
       });
 
       const verifier = createVerifier();
-      const idToken = await signIdToken({
-        issuer: APPLE_ISSUER,
-        audience: APPLE_BUNDLE_ID,
-        subject: "apple-sub",
-      });
 
       await expect(
         verifier.verify({
@@ -413,6 +453,147 @@ describe("SocialVerifier", () => {
         HttpStatus.BAD_GATEWAY,
       );
     });
+
+    it("여러 번들 중 토큰 aud와 맞는 클라이언트로 교환한다", async () => {
+      const idToken = await signIdToken({
+        issuer: APPLE_ISSUER,
+        audience: APPLE_BUNDLE_ID,
+        subject: "apple-sub",
+      });
+      mockFetch((url, init) => {
+        if (url === APPLE_JWKS_URL) {
+          return jwksResponse();
+        }
+
+        if (url === APPLE_TOKEN_URL) {
+          const params = new URLSearchParams(String(init?.body));
+          expect(params.get("client_id")).toBe(APPLE_BUNDLE_ID);
+
+          return new Response(
+            JSON.stringify({
+              refresh_token: "apple-refresh-token",
+              id_token: idToken,
+            }),
+            { headers: { "content-type": "application/json" } },
+          );
+        }
+
+        throw new Error(`unexpected fetch: ${url}`);
+      });
+
+      const verifier = createVerifier({
+        IOS_BUNDLE_IDS: `com.other.app, ${APPLE_BUNDLE_ID}`,
+      });
+
+      await expect(
+        verifier.verify({
+          provider: "apple",
+          idToken,
+          authorizationCode: "apple-code",
+        }),
+      ).resolves.toEqual({
+        provider: "apple",
+        sub: "apple-sub",
+        appleRefreshToken: "apple-refresh-token",
+        appleClientId: APPLE_BUNDLE_ID,
+      });
+    });
+
+    it("코드 교환이 invalid_client면 PROVIDER_UNAVAILABLE", async () => {
+      mockFetch((url) => {
+        if (url === APPLE_JWKS_URL) {
+          return jwksResponse();
+        }
+
+        return new Response(JSON.stringify({ error: "invalid_client" }), {
+          status: 400,
+          headers: { "content-type": "application/json" },
+        });
+      });
+
+      const verifier = createVerifier();
+      const idToken = await signIdToken({
+        issuer: APPLE_ISSUER,
+        audience: APPLE_BUNDLE_ID,
+      });
+
+      await expectAppException(
+        verifier.verify({
+          provider: "apple",
+          idToken,
+          authorizationCode: "apple-code",
+        }),
+        "PROVIDER_UNAVAILABLE",
+        HttpStatus.BAD_GATEWAY,
+      );
+    });
+
+    it("응답 id_token의 sub가 다르면 INVALID_SOCIAL_TOKEN", async () => {
+      const otherIdToken = await signIdToken({
+        issuer: APPLE_ISSUER,
+        audience: APPLE_BUNDLE_ID,
+        subject: "other-sub",
+      });
+      mockFetch((url) => {
+        if (url === APPLE_JWKS_URL) {
+          return jwksResponse();
+        }
+
+        return new Response(
+          JSON.stringify({
+            refresh_token: "apple-refresh-token",
+            id_token: otherIdToken,
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      });
+
+      const verifier = createVerifier();
+      const idToken = await signIdToken({
+        issuer: APPLE_ISSUER,
+        audience: APPLE_BUNDLE_ID,
+        subject: "apple-sub",
+      });
+
+      await expectAppException(
+        verifier.verify({
+          provider: "apple",
+          idToken,
+          authorizationCode: "apple-code",
+        }),
+        "INVALID_SOCIAL_TOKEN",
+        HttpStatus.UNAUTHORIZED,
+      );
+    });
+
+    it("응답에 id_token이 없으면 PROVIDER_UNAVAILABLE", async () => {
+      mockFetch((url) => {
+        if (url === APPLE_JWKS_URL) {
+          return jwksResponse();
+        }
+
+        return new Response(
+          JSON.stringify({ refresh_token: "apple-refresh-token" }),
+          { headers: { "content-type": "application/json" } },
+        );
+      });
+
+      const verifier = createVerifier();
+      const idToken = await signIdToken({
+        issuer: APPLE_ISSUER,
+        audience: APPLE_BUNDLE_ID,
+      });
+
+      await expectAppException(
+        verifier.verify({
+          provider: "apple",
+          idToken,
+          authorizationCode: "apple-code",
+        }),
+        "PROVIDER_UNAVAILABLE",
+        HttpStatus.BAD_GATEWAY,
+      );
+    });
   });
 
   describe("revokeApple", () => {
@@ -448,6 +629,22 @@ describe("SocialVerifier", () => {
 
     it("제공자 장애는 PROVIDER_UNAVAILABLE", async () => {
       mockFetch(() => new Response(null, { status: 500 }));
+
+      await expectAppException(
+        createVerifier().revokeApple("apple-refresh-token", APPLE_BUNDLE_ID),
+        "PROVIDER_UNAVAILABLE",
+        HttpStatus.BAD_GATEWAY,
+      );
+    });
+
+    it("클라이언트 인증 실패(invalid_client)는 PROVIDER_UNAVAILABLE", async () => {
+      mockFetch(
+        () =>
+          new Response(JSON.stringify({ error: "invalid_client" }), {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          }),
+      );
 
       await expectAppException(
         createVerifier().revokeApple("apple-refresh-token", APPLE_BUNDLE_ID),
