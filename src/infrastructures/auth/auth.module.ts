@@ -12,6 +12,6 @@ import { TokenVerifier } from "./token-verifier";
     FirebaseTokenVerifier,
     { provide: TokenVerifier, useClass: MigratingTokenVerifier },
   ],
-  exports: [TokenVerifier, AccessTokenService],
+  exports: [TokenVerifier, AccessTokenService, FirebaseTokenVerifier],
 })
 export class AuthModule {}
