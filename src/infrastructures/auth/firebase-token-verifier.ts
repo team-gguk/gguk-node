@@ -1,10 +1,9 @@
-import { HttpStatus, Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import type { App } from "firebase-admin/app";
 import { type Auth, getAuth } from "firebase-admin/auth";
-import { AppException } from "../../common/exceptions/app.exception";
 import { FIREBASE_APP } from "../firebase/firebase.constant";
 import type { VerifiedToken } from "./auth.type";
-import { TokenVerifier } from "./token-verifier";
+import { invalidToken, TokenVerifier, tokenExpired } from "./token-verifier";
 
 /** 만료 토큰에 Admin SDK가 붙이는 코드. 클라이언트가 갱신 후 재시도하면 해소된다. */
 const ID_TOKEN_EXPIRED_CODE = "auth/id-token-expired";
@@ -30,19 +29,9 @@ export class FirebaseTokenVerifier extends TokenVerifier {
       const { uid } = await this.auth.verifyIdToken(token);
       return { uid };
     } catch (error) {
-      if ((error as { code?: string }).code === ID_TOKEN_EXPIRED_CODE) {
-        throw new AppException(
-          "TOKEN_EXPIRED",
-          "토큰이 만료되었습니다.",
-          HttpStatus.UNAUTHORIZED,
-        );
-      }
-
-      throw new AppException(
-        "UNAUTHORIZED",
-        "유효하지 않은 토큰입니다.",
-        HttpStatus.UNAUTHORIZED,
-      );
+      throw (error as { code?: string }).code === ID_TOKEN_EXPIRED_CODE
+        ? tokenExpired()
+        : invalidToken();
     }
   }
 }

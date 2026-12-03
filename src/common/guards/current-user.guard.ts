@@ -10,7 +10,7 @@ import { DatabaseService } from "../../infrastructures/db/database.service";
 import { type UserAvatar, users } from "../../modules/user/user.schema";
 import { RequestContext } from "../context/request-context";
 import { AppException } from "../exceptions/app.exception";
-import { type RequestWithAuthUid, resolveAuthUid } from "./auth-uid.guard";
+import { authenticate, type RequestWithAuthUid } from "./auth-uid.guard";
 
 /** 요청 유저. 가드가 식별해 요청 객체에 부착한다. */
 export type RequestUser = {
@@ -24,7 +24,7 @@ export type RequestWithUser = RequestWithAuthUid & {
 };
 
 /**
- * Authorization Bearer 토큰(Firebase ID 토큰)을 검증하고, 그 uid로 등록된 활성
+ * Authorization Bearer 토큰을 검증하고, 그 uid로 등록된 활성
  * 유저를 조회해 요청에 부착한다.
  *
  * 토큰은 유효하지만 아직 등록 전이면 USER_NOT_REGISTERED로 구분해 응답한다 —
@@ -40,7 +40,7 @@ export class CurrentUserGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<RequestWithUser>();
-    const authUid = await resolveAuthUid(request, this.tokenVerifier);
+    const { uid, sid } = await authenticate(request, this.tokenVerifier);
 
     const [user] = await this.databaseService.db
       .select({
@@ -49,7 +49,7 @@ export class CurrentUserGuard implements CanActivate {
         avatar: users.avatar,
       })
       .from(users)
-      .where(and(eq(users.authUid, authUid), isNull(users.deletedAt)))
+      .where(and(eq(users.authUid, uid), isNull(users.deletedAt)))
       .limit(1);
 
     if (!user) {
@@ -60,10 +60,13 @@ export class CurrentUserGuard implements CanActivate {
       );
     }
 
-    request.authUid = authUid;
-    request.user = user;
+    Object.assign(request, {
+      authUid: uid,
+      sid,
+      user,
+    } satisfies RequestWithUser);
     RequestContext.setUserId(user.id);
-    RequestContext.setAuthUid(authUid);
+    RequestContext.setAuthUid(uid);
     return true;
   }
 }
