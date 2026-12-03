@@ -91,7 +91,7 @@ const tokenPairSchema: SchemaObject = {
     refreshExpiresAt: {
       type: "string",
       format: "date-time",
-      description: "발급 또는 마지막 갱신 후 90일. 게스트 세션은 1년이다.",
+      description: "발급 또는 마지막 갱신 후 90일. 게스트 세션은 10년이다.",
       example: "2027-02-23T12:00:00Z",
     },
   },

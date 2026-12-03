@@ -4,6 +4,7 @@ import { AuthUid } from "../../common/decorators/auth-uid.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireAuthUid } from "../../common/decorators/require-auth-uid.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
+import { SessionId } from "../../common/decorators/session-id.decorator";
 import type { RequestUser } from "../../common/guards/current-user.guard";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
 import {
@@ -87,16 +88,17 @@ export class UserController {
   @ApiOperation({
     summary: "디바이스 푸시 토큰 등록 및 갱신",
     description:
-      "FCM 등록 토큰. 재설치로 새 유저가 생성되면 이전 유저의 토큰을 회수한다.",
+      "FCM 등록 토큰. 로그인한 기기마다 하나씩 등록된다. 다른 계정이 등록한 토큰이면 현재 계정으로 옮긴다.",
   })
   @ApiBody({ schema: updatePushTokenRequestApiSchema })
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   async updatePushToken(
     @AuthUid() authUid: string,
+    @SessionId() sessionId: string | null,
     @Body(new ValibotPipe(updatePushTokenRequestSchema))
     body: UpdatePushTokenRequest,
   ): Promise<{ ok: true }> {
-    await this.userService.updatePushToken(authUid, body.token);
+    await this.userService.updatePushToken(authUid, sessionId, body.token);
     return { ok: true };
   }
 }

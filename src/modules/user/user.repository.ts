@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { and, eq, isNull } from "drizzle-orm";
+import { invalidToken } from "../../infrastructures/auth/token-verifier";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
 import { authSessions, legacySessionId } from "../account/auth-session.schema";
 import { rooms } from "../room/room.schema";
@@ -90,13 +91,28 @@ export class UserRepository extends BaseRepository {
     return row;
   }
 
-  async updatePushToken(authUid: string, token: string): Promise<void> {
+  async updatePushToken(
+    authUid: string,
+    sessionId: string | null,
+    token: string,
+  ): Promise<void> {
     await this.db.transaction(async (tx) => {
-      // 같은 기기가 이전에 쓰던 계정에서 토큰을 회수한다.
+      // 같은 기기가 이전에 쓰던 계정이나 세션에서 토큰을 회수한다.
       await tx
         .update(authSessions)
         .set({ fcmToken: null })
         .where(eq(authSessions.fcmToken, token));
+
+      if (sessionId) {
+        const [session] = await tx
+          .update(authSessions)
+          .set({ fcmToken: token })
+          .where(eq(authSessions.id, sessionId))
+          .returning({ id: authSessions.id });
+        // 세션이 없으면(로그아웃으로 지워짐) 예외로 트랜잭션을 롤백해서 위의 회수도 취소한다.
+        if (!session) throw invalidToken();
+        return;
+      }
       await tx
         .insert(authSessions)
         .values({
