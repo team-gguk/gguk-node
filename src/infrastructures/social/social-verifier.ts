@@ -104,19 +104,12 @@ export class SocialVerifier {
       client_secret: clientSecret,
     });
 
+    // Apple은 이미 무효인 토큰에도 200을 준다. invalid_grant는 이 client_id에 폐기 권한이 없을 때도 오므로 실패로 본다.
     if (response.ok) {
       return;
     }
 
     const error = await this.readAppleError(response);
-    // 이미 해제됐거나 만료된 토큰은 "연결 없음"이라는 목적이 달성된 상태로 본다.
-    if (error.code === "invalid_grant") {
-      this.logger.warn(
-        `Apple 토큰이 이미 무효입니다 (${formatAppleError(response.status, error)}).`,
-      );
-      return;
-    }
-
     throw this.providerUnavailable(
       "apple",
       new Error(`revoke 실패: ${formatAppleError(response.status, error)}`),

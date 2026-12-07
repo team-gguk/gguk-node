@@ -613,7 +613,7 @@ describe("SocialVerifier", () => {
       ).resolves.toBeUndefined();
     });
 
-    it("이미 무효한 토큰(invalid_grant)은 성공으로 처리한다", async () => {
+    it("invalid_grant는 폐기 실패로 보고 PROVIDER_UNAVAILABLE", async () => {
       mockFetch(
         () =>
           new Response(JSON.stringify({ error: "invalid_grant" }), {
@@ -622,9 +622,11 @@ describe("SocialVerifier", () => {
           }),
       );
 
-      await expect(
+      await expectAppException(
         createVerifier().revokeApple("already-revoked", APPLE_BUNDLE_ID),
-      ).resolves.toBeUndefined();
+        "PROVIDER_UNAVAILABLE",
+        HttpStatus.BAD_GATEWAY,
+      );
     });
 
     it("제공자 장애는 PROVIDER_UNAVAILABLE", async () => {
