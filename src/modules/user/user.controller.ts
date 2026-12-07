@@ -87,16 +87,16 @@ export class UserController {
   @ApiOperation({
     summary: "디바이스 푸시 토큰 등록 및 갱신",
     description:
-      "FCM 등록 토큰. 재설치로 새 유저가 생성되면 이전 유저 행의 토큰을 회수한다.",
+      "FCM 등록 토큰. 재설치로 새 유저가 생성되면 이전 유저의 토큰을 회수한다.",
   })
   @ApiBody({ schema: updatePushTokenRequestApiSchema })
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   async updatePushToken(
-    @CurrentUser() user: RequestUser,
+    @AuthUid() authUid: string,
     @Body(new ValibotPipe(updatePushTokenRequestSchema))
     body: UpdatePushTokenRequest,
   ): Promise<{ ok: true }> {
-    await this.userService.updatePushToken(user.id, body.token);
+    await this.userService.updatePushToken(authUid, body.token);
     return { ok: true };
   }
 }

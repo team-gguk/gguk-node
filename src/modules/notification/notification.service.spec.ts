@@ -14,6 +14,7 @@ function makeService(repository: Record<string, unknown> = {}) {
     record: mock(
       (): Promise<{ id: string } | null> => Promise.resolve({ id: "n1" }),
     ),
+    findPushTokens: mock(() => Promise.resolve(["token-1", "token-2"])),
     ...repository,
   };
   const sendToTokens = mock(() => Promise.resolve());
@@ -23,29 +24,21 @@ function makeService(repository: Record<string, unknown> = {}) {
     { sendToTokens } as never,
     { report } as never,
   );
-  return { service, record: repo.record, sendToTokens, report };
+  return { service, ...repo, sendToTokens, report };
 }
 
 describe("NotificationService.recordAndNotify", () => {
-  it("기록하고, 토큰이 있으면 저장한 문구 그대로 발송한다", async () => {
+  it("기록한 문구 그대로 모든 기기에 보낸다", async () => {
     const { service, record, sendToTokens } = makeService();
 
-    await service.recordAndNotify(input, "token-1");
+    await service.recordAndNotify(input);
 
     expect(record).toHaveBeenCalledWith(input);
-    expect(sendToTokens).toHaveBeenCalledWith(["token-1"], {
+    expect(sendToTokens).toHaveBeenCalledWith(["token-1", "token-2"], {
       title: input.targetName,
       body: input.typeLabel,
       data: { type: input.type, roomId: "r1" },
     });
-  });
-
-  it("토큰이 없으면 기록만 하고 발송하지 않는다", async () => {
-    const { service, sendToTokens } = makeService();
-
-    await service.recordAndNotify(input, null);
-
-    expect(sendToTokens).not.toHaveBeenCalled();
   });
 
   it("이미 같은 키로 남아 있으면 발송도 건너뛴다", async () => {
@@ -53,53 +46,39 @@ describe("NotificationService.recordAndNotify", () => {
       record: mock(() => Promise.resolve(null)),
     });
 
-    await service.recordAndNotify({ ...input, key: "dup" }, "token-1");
+    await service.recordAndNotify({ ...input, key: "dup" });
 
-    expect(sendToTokens).not.toHaveBeenCalled();
-  });
-
-  it("기록이 실패해도 던지지 않고 Sentry로만 보고한다", async () => {
-    const { service, sendToTokens, report } = makeService({
-      record: mock(() => Promise.reject(new Error("db down"))),
-    });
-
-    await service.recordAndNotify(input, "token-1");
-
-    expect(report).toHaveBeenCalledTimes(1);
     expect(sendToTokens).not.toHaveBeenCalled();
   });
 
   it("inbox: false면 기록하지 않고 발송만 한다 (FR-019 대표 알림)", async () => {
     const { service, record, sendToTokens } = makeService();
 
-    await service.recordAndNotify(input, "token-1", { inbox: false });
+    await service.recordAndNotify(input, { inbox: false });
 
     expect(record).not.toHaveBeenCalled();
     expect(sendToTokens).toHaveBeenCalledTimes(1);
   });
-});
 
-describe("NotificationService.recordAndNotifyUser", () => {
-  it("토큰 조회가 실패해도 알림함 기록은 계속한다", async () => {
+  it.each([
+    ["record", "NOTIFICATION_RECORD_FAILED"],
+    ["findPushTokens", "NOTIFICATION_PUSH_FAILED"],
+  ])("%s가 실패해도 던지지 않고 보고만 한다", async (method, errorCode) => {
     const error = new Error("db down");
-    const { service, record, sendToTokens, report } = makeService({
-      findPushToken: mock(() => Promise.reject(error)),
+    const { service, sendToTokens, report } = makeService({
+      [method]: mock(() => Promise.reject(error)),
     });
 
-    await service.recordAndNotifyUser(input);
+    await service.recordAndNotify(input);
 
-    expect(record).toHaveBeenCalledWith(input);
     expect(sendToTokens).not.toHaveBeenCalled();
-    expect(report).toHaveBeenCalledWith(error, {
-      errorCode: "NOTIFICATION_TOKEN_LOOKUP_FAILED",
-    });
+    expect(report).toHaveBeenCalledWith(error, { errorCode });
   });
 });
 
 describe("NotificationService.remindTopCommentedPlaces", () => {
   const target = {
     userId: "u1",
-    fcmToken: "token-1",
     placeId: "p1",
     pinId: "pin-1",
     placeName: "어니언 성수",
@@ -136,16 +115,5 @@ describe("NotificationService.remindTopCommentedPlaces", () => {
 
     expect(await service.remindTopCommentedPlaces()).toBe(120);
     expect(record).toHaveBeenCalledTimes(120);
-  });
-
-  it("토큰이 없으면 알림함에만 남긴다", async () => {
-    const { service, record, sendToTokens } = makeBatch([
-      { ...target, fcmToken: null as never },
-    ]);
-
-    await service.remindTopCommentedPlaces();
-
-    expect(record).toHaveBeenCalledTimes(1);
-    expect(sendToTokens).not.toHaveBeenCalled();
   });
 });

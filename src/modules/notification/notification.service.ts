@@ -19,43 +19,24 @@ export class NotificationService {
   // 던지지 않는다. 알림 실패가 호출부의 작업을 되돌리면 안 된다.
   async recordAndNotify(
     input: RecordNotificationInput,
-    fcmToken: string | null | undefined,
     { inbox = true }: { inbox?: boolean } = {},
   ): Promise<void> {
+    let errorCode = "NOTIFICATION_RECORD_FAILED";
     try {
       if (inbox && !(await this.notificationRepository.record(input))) return;
-    } catch (error) {
-      this.reporter.report(error as Error, {
-        errorCode: "NOTIFICATION_RECORD_FAILED",
-      });
-      return;
-    }
-    if (fcmToken) {
-      await this.messagingService.sendToTokens([fcmToken], {
+
+      errorCode = "NOTIFICATION_PUSH_FAILED";
+      const tokens = await this.notificationRepository.findPushTokens(
+        input.recipientId,
+      );
+      await this.messagingService.sendToTokens(tokens, {
         title: input.targetName,
         body: input.typeLabel,
         imageUrl: input.thumbnailUrl,
         data: { type: input.type, ...input.payload },
       });
-    }
-  }
-
-  async recordAndNotifyUser(
-    input: RecordNotificationInput,
-    options?: { inbox?: boolean },
-  ): Promise<void> {
-    const fcmToken = await this.findPushTokenSafely(input.recipientId);
-    await this.recordAndNotify(input, fcmToken, options);
-  }
-
-  private async findPushTokenSafely(userId: string): Promise<string | null> {
-    try {
-      return await this.notificationRepository.findPushToken(userId);
     } catch (error) {
-      this.reporter.report(error as Error, {
-        errorCode: "NOTIFICATION_TOKEN_LOOKUP_FAILED",
-      });
-      return null;
+      this.reporter.report(error as Error, { errorCode });
     }
   }
 
@@ -71,18 +52,15 @@ export class NotificationService {
       const chunk = targets.slice(index, index + 50);
       await Promise.all(
         chunk.map((target) =>
-          this.recordAndNotify(
-            {
-              recipientId: target.userId,
-              type: "TOP_COMMENTED_PLACE",
-              typeLabel: "코멘트가 제일 많이 달린 장소에요",
-              targetName: target.placeName,
-              thumbnailUrl: target.thumbnailUrl ?? undefined,
-              payload: { placeId: target.placeId, pinId: target.pinId },
-              key: `TOP_COMMENTED_PLACE:${target.placeId}:${today}`,
-            },
-            target.fcmToken,
-          ),
+          this.recordAndNotify({
+            recipientId: target.userId,
+            type: "TOP_COMMENTED_PLACE",
+            typeLabel: "코멘트가 제일 많이 달린 장소에요",
+            targetName: target.placeName,
+            thumbnailUrl: target.thumbnailUrl ?? undefined,
+            payload: { placeId: target.placeId, pinId: target.pinId },
+            key: `TOP_COMMENTED_PLACE:${target.placeId}:${today}`,
+          }),
         ),
       );
     }

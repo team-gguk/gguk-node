@@ -585,7 +585,7 @@ PR #44에서 8개 테이블이 정의·머지됐다. **모든 테이블에 soft 
 - **INFRA > Push > FCM 발송 연동**
   - Firebase 프로젝트는 Hosting에서 이미 사용 중. FCM API 활성화, 서버 발송 권한, ADC 인증(google-auth-library) 연동. APNs 키(.p8)는 Firebase 콘솔에서 수동 업로드.
 - **알림 > DB > notifications 테이블 + 푸시 토큰 컬럼**
-  - notifications: 수신자·유형·참조 대상·참가자·dedup 키·생성 시각(읽음 시각 없음). `users.fcm_token`: 재설치 시 이전 유저 행의 토큰 회수 처리 포함.
+  - notifications: 수신자·유형·참조 대상·참가자·dedup 키·생성 시각(읽음 시각 없음). `auth_sessions.fcm_token`: 기기마다 토큰 하나. 재설치 시 이전 유저의 토큰 회수 처리 포함.
 - **알림 > API > 푸시 토큰 등록 / 알림 목록 조회 / 위치 트리거 접수**: `PUT /users/me/push-token`, `GET /notifications`, `POST /notifications/nearby-triggers`
   - 분석 잡 종결·초대 합류·위치 진입·코멘트 최다 판정 시 알림 생성과 푸시 발송을 연결한다.
 - **알림 > INFRA > 코멘트 기반 리마인드 배치**

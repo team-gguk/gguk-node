@@ -5,7 +5,7 @@ import { Test } from "@nestjs/testing";
 import { eq } from "drizzle-orm";
 import { AppModule } from "../../../src/app.module";
 import { DatabaseService } from "../../../src/infrastructures/db/database.service";
-import { users } from "../../../src/modules/user/user.schema";
+import { authSessions } from "../../../src/modules/account/auth-session.schema";
 import { authHeaders, withFakeTokenVerifier } from "../../auth";
 import { startApp } from "../../start-app";
 
@@ -166,77 +166,74 @@ describe("내 프로필", () => {
 });
 
 describe("PUT /users/me/push-token", () => {
-  it("토큰을 등록한다", async () => {
-    const uid = `e2e-user-push-a-${randomUUID()}`;
-    const registered = await register(uid, {
-      nickname: "에이",
-      avatar: { color: "red" },
-    });
-    const { data } = (await registered.json()) as { data: { id: string } };
+  async function registerUser() {
+    const uid = `e2e-user-push-${randomUUID()}`;
+    await register(uid, { nickname: "푸시", avatar: { color: "red" } });
+    return uid;
+  }
 
-    const response = await fetch(`${baseUrl}/api/v1/users/me/push-token`, {
+  function putToken(headers: Record<string, string>, token: string) {
+    return fetch(`${baseUrl}/api/v1/users/me/push-token`, {
       method: "PUT",
-      headers: { ...authHeaders(uid), "Content-Type": "application/json" },
-      body: JSON.stringify({ token: "token-a" }),
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
     });
+  }
+
+  async function tokensOf(uid: string) {
+    const rows = await db
+      .select({ token: authSessions.fcmToken })
+      .from(authSessions)
+      .where(eq(authSessions.authUid, uid));
+    return rows.map((row) => row.token);
+  }
+
+  it("토큰을 바꾸면 새 토큰만 남는다", async () => {
+    const uid = await registerUser();
+    const token = randomUUID();
+
+    await putToken(authHeaders(uid), randomUUID());
+    const response = await putToken(authHeaders(uid), token);
 
     expect(response.status).toBe(200);
-    const [row] = await db
-      .select({ fcmToken: users.fcmToken })
-      .from(users)
-      .where(eq(users.id, data.id));
-    expect(row?.fcmToken).toBe("token-a");
+    expect(await tokensOf(uid)).toEqual([token]);
+  });
+
+  it("같은 토큰을 동시에 등록해도 모두 성공한다", async () => {
+    const uid = await registerUser();
+    const token = randomUUID();
+
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () => putToken(authHeaders(uid), token)),
+    );
+
+    expect(responses.every((response) => response.ok)).toBe(true);
+    expect(await tokensOf(uid)).toEqual([token]);
+  });
+
+  it("서로 다른 토큰을 동시에 등록해도 하나만 남는다", async () => {
+    const uid = await registerUser();
+
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () => putToken(authHeaders(uid), randomUUID())),
+    );
+
+    expect(responses.every((response) => response.ok)).toBe(true);
+    expect(await tokensOf(uid)).toHaveLength(1);
   });
 
   it("재설치로 같은 토큰을 다른 유저가 등록하면 이전 유저의 토큰을 회수한다", async () => {
-    const uidA = `e2e-user-push-b1-${randomUUID()}`;
-    const uidB = `e2e-user-push-b2-${randomUUID()}`;
-    const registeredA = await register(uidA, {
-      nickname: "비원",
-      avatar: { color: "red" },
-    });
-    const { data: userA } = (await registeredA.json()) as {
-      data: { id: string };
-    };
-    const registeredB = await register(uidB, {
-      nickname: "비투",
-      avatar: { color: "red" },
-    });
-    const { data: userB } = (await registeredB.json()) as {
-      data: { id: string };
-    };
-    await fetch(`${baseUrl}/api/v1/users/me/push-token`, {
-      method: "PUT",
-      headers: { ...authHeaders(uidA), "Content-Type": "application/json" },
-      body: JSON.stringify({ token: "token-b" }),
-    });
+    const [before, after] = [await registerUser(), await registerUser()];
+    const token = randomUUID();
 
-    const response = await fetch(`${baseUrl}/api/v1/users/me/push-token`, {
-      method: "PUT",
-      headers: { ...authHeaders(uidB), "Content-Type": "application/json" },
-      body: JSON.stringify({ token: "token-b" }),
-    });
+    await putToken(authHeaders(before), token);
+    await putToken(authHeaders(after), token);
 
-    expect(response.status).toBe(200);
-    const [rowA] = await db
-      .select({ fcmToken: users.fcmToken })
-      .from(users)
-      .where(eq(users.id, userA.id));
-    const [rowB] = await db
-      .select({ fcmToken: users.fcmToken })
-      .from(users)
-      .where(eq(users.id, userB.id));
-    expect(rowA?.fcmToken).toBeNull();
-    expect(rowB?.fcmToken).toBe("token-b");
+    expect(await tokensOf(before)).toEqual([null]);
+    expect(await tokensOf(after)).toEqual([token]);
   });
 
   it("인증 정보가 없으면 401을 반환한다", async () => {
-    const response = await fetch(`${baseUrl}/api/v1/users/me/push-token`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: "token-c" }),
-    });
-
-    expect(response.status).toBe(401);
+    expect((await putToken({}, "token")).status).toBe(401);
   });
 });

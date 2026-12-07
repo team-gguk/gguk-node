@@ -99,6 +99,13 @@
       "when": 1796049146451,
       "tag": "0013_worthless_puma",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796353324537,
+      "tag": "0014_daily_multiple_man",
+      "breakpoints": true
     }
   ]
 }

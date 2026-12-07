@@ -152,7 +152,7 @@ export class PlaceWorkerController {
   ): Promise<void> {
     await Promise.all(
       duplicatedPlaces.map((place) =>
-        this.notificationService.recordAndNotifyUser({
+        this.notificationService.recordAndNotify({
           recipientId: task.createdBy,
           type: "PIN_DUPLICATED",
           typeLabel: "이미 저장해둔 곳이에요",
@@ -167,7 +167,7 @@ export class PlaceWorkerController {
   }
 
   private async notifyFailed(task: PinExtractionTask): Promise<void> {
-    await this.notificationService.recordAndNotifyUser({
+    await this.notificationService.recordAndNotify({
       recipientId: task.createdBy,
       type: "SAVE_FAILED",
       typeLabel: "장소를 저장하지 못했어요.",

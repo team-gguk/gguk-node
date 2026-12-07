@@ -42,7 +42,7 @@ function createController() {
   const extractFromUrl = jest.fn();
   const activeRoomIdsForTask = jest.fn().mockResolvedValue(TASK.roomIds);
   const save = jest.fn().mockResolvedValue(saveResult());
-  const recordAndNotifyUser = jest.fn().mockResolvedValue(undefined);
+  const recordAndNotify = jest.fn().mockResolvedValue(undefined);
   const placeService: Pick<PlaceService, "extractFromUrl"> = {
     extractFromUrl,
   };
@@ -58,13 +58,13 @@ function createController() {
     controller: new PlaceWorkerController(
       placeService,
       placeResultRepository,
-      { recordAndNotifyUser } as never,
+      { recordAndNotify } as never,
       { getOrThrow: () => MAX_ATTEMPTS } as never,
     ),
     extractFromUrl,
     activeRoomIdsForTask,
     save,
-    recordAndNotifyUser,
+    recordAndNotify,
   };
 }
 
@@ -254,7 +254,7 @@ describe("PlaceWorkerController retry policy", () => {
 
 describe("PlaceWorkerController 중복 저장 알림", () => {
   it("중복 장소마다 저장 시도 기준 key로 알린다", async () => {
-    const { controller, extractFromUrl, save, recordAndNotifyUser } =
+    const { controller, extractFromUrl, save, recordAndNotify } =
       createController();
     extractFromUrl.mockResolvedValue(extraction([SUCCESSFUL_MATCH]));
     save.mockResolvedValue(
@@ -263,8 +263,8 @@ describe("PlaceWorkerController 중복 저장 알림", () => {
 
     await controller.process(TASK);
 
-    expect(recordAndNotifyUser).toHaveBeenCalledTimes(1);
-    expect(recordAndNotifyUser).toHaveBeenCalledWith({
+    expect(recordAndNotify).toHaveBeenCalledTimes(1);
+    expect(recordAndNotify).toHaveBeenCalledWith({
       recipientId: TASK.createdBy,
       type: "PIN_DUPLICATED",
       typeLabel: "이미 저장해둔 곳이에요",
@@ -279,18 +279,18 @@ describe("PlaceWorkerController 중복 저장 알림", () => {
   });
 
   it("중복이 없으면 알리지 않는다", async () => {
-    const { controller, extractFromUrl, save, recordAndNotifyUser } =
+    const { controller, extractFromUrl, save, recordAndNotify } =
       createController();
     extractFromUrl.mockResolvedValue(extraction([SUCCESSFUL_MATCH]));
     save.mockResolvedValue(saveResult({ persistedPlaces: 1 }));
 
     await controller.process(TASK);
 
-    expect(recordAndNotifyUser).not.toHaveBeenCalled();
+    expect(recordAndNotify).not.toHaveBeenCalled();
   });
 
   it("재시도로 넘어가기 전에 알린다", async () => {
-    const { controller, extractFromUrl, save, recordAndNotifyUser } =
+    const { controller, extractFromUrl, save, recordAndNotify } =
       createController();
     extractFromUrl.mockResolvedValue(extraction([SUCCESSFUL_MATCH]));
     save.mockResolvedValue(
@@ -304,7 +304,7 @@ describe("PlaceWorkerController 중복 저장 알림", () => {
     await expect(controller.process(TASK)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
-    expect(recordAndNotifyUser).toHaveBeenCalledTimes(1);
+    expect(recordAndNotify).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -318,8 +318,7 @@ describe("PlaceWorkerController 저장 실패 알림", () => {
   };
 
   it("영구 실패는 첫 시도에서 바로 알린다", async () => {
-    const { controller, extractFromUrl, recordAndNotifyUser } =
-      createController();
+    const { controller, extractFromUrl, recordAndNotify } = createController();
     extractFromUrl.mockRejectedValue(
       new AppException(
         "INVALID_INSTAGRAM_URL",
@@ -329,19 +328,18 @@ describe("PlaceWorkerController 저장 실패 알림", () => {
     );
 
     await expect(controller.process(TASK)).resolves.toBeUndefined();
-    expect(recordAndNotifyUser).toHaveBeenCalledWith(SAVE_FAILED);
+    expect(recordAndNotify).toHaveBeenCalledWith(SAVE_FAILED);
   });
 
   it("인식된 장소가 없으면 알린다", async () => {
-    const { controller, extractFromUrl, recordAndNotifyUser } =
-      createController();
+    const { controller, extractFromUrl, recordAndNotify } = createController();
     extractFromUrl.mockResolvedValue(
       extraction([{ ...SUCCESSFUL_MATCH, matches: [] }]),
     );
 
     await controller.process(TASK);
 
-    expect(recordAndNotifyUser).toHaveBeenCalledWith(SAVE_FAILED);
+    expect(recordAndNotify).toHaveBeenCalledWith(SAVE_FAILED);
   });
 
   const retryable = new AppException(
@@ -351,24 +349,22 @@ describe("PlaceWorkerController 저장 실패 알림", () => {
   );
 
   it("재시도가 남아 있으면 알리지 않는다", async () => {
-    const { controller, extractFromUrl, recordAndNotifyUser } =
-      createController();
+    const { controller, extractFromUrl, recordAndNotify } = createController();
     extractFromUrl.mockRejectedValue(retryable);
 
     await expect(controller.process(TASK, "0")).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );
-    expect(recordAndNotifyUser).not.toHaveBeenCalled();
+    expect(recordAndNotify).not.toHaveBeenCalled();
   });
 
   it("마지막 배달이면 알린다", async () => {
-    const { controller, extractFromUrl, recordAndNotifyUser } =
-      createController();
+    const { controller, extractFromUrl, recordAndNotify } = createController();
     extractFromUrl.mockRejectedValue(retryable);
 
     await expect(
       controller.process(TASK, String(MAX_ATTEMPTS - 1)),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
-    expect(recordAndNotifyUser).toHaveBeenCalledWith(SAVE_FAILED);
+    expect(recordAndNotify).toHaveBeenCalledWith(SAVE_FAILED);
   });
 });

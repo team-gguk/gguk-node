@@ -162,16 +162,14 @@ export class InvitationRepository {
       .limit(limit);
   }
 
-  async findActiveMemberTokens(
-    roomId: string,
-  ): Promise<Array<{ id: string; fcmToken: string | null }>> {
-    return this.db
-      .select({ id: users.id, fcmToken: users.fcmToken })
+  async findActiveMemberIds(roomId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ userId: roomMembers.userId })
       .from(roomMembers)
-      .innerJoin(users, eq(roomMembers.userId, users.id))
       .where(
         and(eq(roomMembers.roomId, roomId), isNull(roomMembers.deletedAt)),
       );
+    return rows.map((row) => row.userId);
   }
 
   // 동시 요청으로 활성 유니크에 걸리면 이미 멤버이므로 그대로 둡니다.

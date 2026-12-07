@@ -1,4 +1,4 @@
-import { isNull, sql } from "drizzle-orm";
+import { isNull } from "drizzle-orm";
 import {
   jsonb,
   pgTable,
@@ -27,7 +27,6 @@ export const users = pgTable(
     nickname: varchar({ length: 15 }).notNull(),
     // 프로필 아바타 객체. 확장 필드를 수용하도록 jsonb로 보관합니다.
     avatar: jsonb().$type<UserAvatar>(),
-    fcmToken: text(),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp({ withTimezone: true })
       .defaultNow()
@@ -42,8 +41,5 @@ export const users = pgTable(
     uniqueIndex("users_auth_uid_active_unique")
       .on(t.authUid)
       .where(isNull(t.deletedAt)),
-    uniqueIndex("users_fcm_token_active_unique")
-      .on(t.fcmToken)
-      .where(sql`${t.fcmToken} is not null and ${t.deletedAt} is null`),
   ],
 );

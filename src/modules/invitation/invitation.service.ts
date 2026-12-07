@@ -110,35 +110,23 @@ export class InvitationService {
     joinerId: string,
     joinerNickname: string,
   ): Promise<void> {
-    const members =
-      await this.invitationRepository.findActiveMemberTokens(roomId);
-    const joiner = members.find((member) => member.id === joinerId);
-    const others = members.filter((member) => member.id !== joinerId);
+    const memberIds =
+      await this.invitationRepository.findActiveMemberIds(roomId);
 
-    await Promise.all([
-      ...others.map((member) =>
-        this.notificationService.recordAndNotify(
-          {
-            recipientId: member.id,
-            type: "ROOM_MEMBER_JOINED",
-            typeLabel: `${joinerNickname}님이 들어왔어요`,
-            targetName: roomName,
-            payload: { roomId },
-          },
-          member.fcmToken,
-        ),
-      ),
-      this.notificationService.recordAndNotify(
-        {
-          recipientId: joinerId,
-          type: "ROOM_JOINED_SELF",
-          typeLabel: "방에 참가했어요",
+    await Promise.all(
+      memberIds.map((recipientId) => {
+        const self = recipientId === joinerId;
+        return this.notificationService.recordAndNotify({
+          recipientId,
+          type: self ? "ROOM_JOINED_SELF" : "ROOM_MEMBER_JOINED",
+          typeLabel: self
+            ? "방에 참가했어요"
+            : `${joinerNickname}님이 들어왔어요`,
           targetName: roomName,
           payload: { roomId },
-        },
-        joiner?.fcmToken,
-      ),
-    ]);
+        });
+      }),
+    );
   }
 
   private async requireInvitation(code: string) {

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   index,
   integer,
@@ -19,9 +20,17 @@ export const authSessions = pgTable(
     authUid: text().notNull(),
     // refresh 토큰을 회전할 때마다 1씩 올린다. 직전 값은 rotated_at부터 60초 동안만 받는다.
     generation: integer().notNull().default(0),
-    rotatedAt: timestamp({ withTimezone: true }),
+    rotatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+    fcmToken: text(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },
-  (t) => [index().on(t.authUid)],
+  (t) => [index().on(t.authUid), index().on(t.fcmToken)],
 );
+
+/**
+ * 구버전 앱(Firebase 토큰)의 푸시 토큰을 담는 세션의 ID. 계정마다 하나다.
+ * refresh 토큰을 발급하지 않으므로 이 세션으로는 로그인할 수 없다.
+ */
+export const legacySessionId = (authUid: string) =>
+  sql<string>`md5(${authUid}::text)::uuid`;

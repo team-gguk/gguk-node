@@ -120,7 +120,7 @@ export class PinService {
 
   /** 큐에 태우기 전이라 sourceId가 없다. key를 비워 시도마다 알림이 남게 한다. */
   private async notifyUnsupportedUrl(userId: string): Promise<void> {
-    await this.notificationService.recordAndNotifyUser({
+    await this.notificationService.recordAndNotify({
       recipientId: userId,
       type: "SAVE_FAILED",
       typeLabel: "장소를 저장하지 못했어요.",

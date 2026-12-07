@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
-import { and, eq, isNull, ne } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
+import { authSessions, legacySessionId } from "../account/auth-session.schema";
 import { rooms } from "../room/room.schema";
 import { roomMembers } from "../room/room-member.schema";
 import { users } from "./user.schema";
@@ -89,16 +90,25 @@ export class UserRepository extends BaseRepository {
     return row;
   }
 
-  async updatePushToken(userId: string, token: string): Promise<void> {
+  async updatePushToken(authUid: string, token: string): Promise<void> {
     await this.db.transaction(async (tx) => {
+      // 같은 기기가 이전에 쓰던 계정에서 토큰을 회수한다.
       await tx
-        .update(users)
+        .update(authSessions)
         .set({ fcmToken: null })
-        .where(and(eq(users.fcmToken, token), ne(users.id, userId)));
+        .where(eq(authSessions.fcmToken, token));
       await tx
-        .update(users)
-        .set({ fcmToken: token })
-        .where(eq(users.id, userId));
+        .insert(authSessions)
+        .values({
+          id: legacySessionId(authUid),
+          authUid,
+          fcmToken: token,
+          expiresAt: new Date("9999-12-31"),
+        })
+        .onConflictDoUpdate({
+          target: authSessions.id,
+          set: { fcmToken: token },
+        });
     });
   }
 }

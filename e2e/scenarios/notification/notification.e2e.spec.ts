@@ -5,6 +5,7 @@ import { Test } from "@nestjs/testing";
 import { and, eq } from "drizzle-orm";
 import { AppModule } from "../../../src/app.module";
 import { DatabaseService } from "../../../src/infrastructures/db/database.service";
+import { authSessions } from "../../../src/modules/account/auth-session.schema";
 import { NotificationRepository } from "../../../src/modules/notification/notification.repository";
 import { notifications } from "../../../src/modules/notification/notification.schema";
 import { NotificationService } from "../../../src/modules/notification/notification.service";
@@ -153,6 +154,42 @@ describe("GET /api/v1/notifications", () => {
   });
 });
 
+describe("NotificationRepository 푸시 토큰", () => {
+  it("만료된 세션과 탈퇴한 유저를 빼고, 모든 기기의 토큰을 중복 없이 돌려준다", async () => {
+    const db = app.get(DatabaseService).db;
+    const authUid = `e2e-push-${randomUUID()}`;
+    const [a, b, expired] = [1, 2, 3].map(() => randomUUID());
+    const [user] = await db
+      .insert(users)
+      .values({ authUid, nickname: "다기기" })
+      .returning({ id: users.id });
+    if (!user) throw new Error("유저 픽스처 생성 실패");
+    const day = 24 * 60 * 60 * 1000;
+    await db.insert(authSessions).values(
+      [
+        { fcmToken: a, offset: day },
+        { fcmToken: a, offset: day },
+        { fcmToken: b, offset: day },
+        { fcmToken: null, offset: day },
+        { fcmToken: expired, offset: -day },
+      ].map(({ fcmToken, offset }) => ({
+        authUid,
+        fcmToken,
+        expiresAt: new Date(Date.now() + offset),
+      })),
+    );
+    const tokens = () => repository.findPushTokens(user.id);
+
+    expect((await tokens()).toSorted()).toEqual([a, b].toSorted());
+
+    await db
+      .update(users)
+      .set({ deletedAt: new Date() })
+      .where(eq(users.id, user.id));
+    expect(await tokens()).toEqual([]);
+  });
+});
+
 describe("NotificationRepository.findTopCommentedPlacePerUser", () => {
   it("내가 속한 방의 장소 중 코멘트가 가장 많은 곳을 하나 돌려준다", async () => {
     // given
@@ -160,7 +197,7 @@ describe("NotificationRepository.findTopCommentedPlacePerUser", () => {
     const authUid = `e2e-top-${randomUUID()}`;
     const [user] = await db
       .insert(users)
-      .values({ authUid, nickname: "코멘터", fcmToken: `t-${randomUUID()}` })
+      .values({ authUid, nickname: "코멘터" })
       .returning({ id: users.id });
     if (!user) throw new Error("유저 픽스처 생성 실패");
 
@@ -243,7 +280,6 @@ describe("코멘트 리마인드 재발송 쿨다운", () => {
       .values({
         authUid: `e2e-cooldown-${randomUUID()}`,
         nickname: "코멘터",
-        fcmToken: `t-${randomUUID()}`,
       })
       .returning({ id: users.id });
     const [room] = await db

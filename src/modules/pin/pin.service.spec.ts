@@ -32,7 +32,7 @@ describe("PinService.enqueueRoomPins", () => {
         { provide: TasksService, useValue: tasksService },
         {
           provide: NotificationService,
-          useValue: { recordAndNotifyUser: jest.fn() },
+          useValue: { recordAndNotify: jest.fn() },
         },
       ],
     }).compile();
@@ -66,7 +66,7 @@ describe("PinService.enqueueRoomPins", () => {
       enqueuePinExtraction: jest.fn(async () => undefined),
     };
     const notificationService = {
-      recordAndNotifyUser: jest.fn(async () => undefined),
+      recordAndNotify: jest.fn(async () => undefined),
     };
     const module = await Test.createTestingModule({
       providers: [
@@ -87,7 +87,7 @@ describe("PinService.enqueueRoomPins", () => {
     });
 
     // then
-    expect(notificationService.recordAndNotifyUser).toHaveBeenCalledWith(
+    expect(notificationService.recordAndNotify).toHaveBeenCalledWith(
       expect.objectContaining({
         recipientId: "user-id",
         type: "SAVE_FAILED",
@@ -120,7 +120,7 @@ describe("PinService.deletePin", () => {
         { provide: TasksService, useValue: {} },
         {
           provide: NotificationService,
-          useValue: { recordAndNotifyUser: jest.fn() },
+          useValue: { recordAndNotify: jest.fn() },
         },
       ],
     }).compile();
@@ -152,7 +152,7 @@ describe("PinService.deletePin", () => {
         { provide: TasksService, useValue: {} },
         {
           provide: NotificationService,
-          useValue: { recordAndNotifyUser: jest.fn() },
+          useValue: { recordAndNotify: jest.fn() },
         },
       ],
     }).compile();
@@ -189,7 +189,7 @@ describe("PinService.deletePin", () => {
         { provide: TasksService, useValue: {} },
         {
           provide: NotificationService,
-          useValue: { recordAndNotifyUser: jest.fn() },
+          useValue: { recordAndNotify: jest.fn() },
         },
       ],
     }).compile();
@@ -226,7 +226,7 @@ describe("PinService.deletePin", () => {
         { provide: TasksService, useValue: {} },
         {
           provide: NotificationService,
-          useValue: { recordAndNotifyUser: jest.fn() },
+          useValue: { recordAndNotify: jest.fn() },
         },
       ],
     }).compile();

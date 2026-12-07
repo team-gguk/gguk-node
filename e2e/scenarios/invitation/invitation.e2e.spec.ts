@@ -7,6 +7,7 @@ import { AppModule } from "../../../src/app.module";
 import { DatabaseService } from "../../../src/infrastructures/db/database.service";
 import { MessagingService } from "../../../src/infrastructures/messaging/messaging.service";
 import { SentryErrorReporter } from "../../../src/infrastructures/sentry/sentry-reporter";
+import { authSessions } from "../../../src/modules/account/auth-session.schema";
 import { InvitationRepository } from "../../../src/modules/invitation/invitation.repository";
 import { invitations } from "../../../src/modules/invitation/invitation.schema";
 import { notifications } from "../../../src/modules/notification/notification.schema";
@@ -95,7 +96,7 @@ beforeAll(async () => {
         .useValue({
           sendToTokens: (tokens: string[]) => {
             sentTokens.push(tokens);
-            return Promise.resolve();
+            return Promise.resolve([]);
           },
         }),
     ),
@@ -110,13 +111,17 @@ beforeAll(async () => {
         authUid: ownerAuthUid,
         nickname: "지은",
         avatar: { color: "red" },
-        fcmToken: "owner-fcm-token",
       },
       { authUid: memberAuthUid, nickname: "민호" },
       { authUid: joinerAuthUid, nickname: "재성" },
       { authUid: outsiderAuthUid, nickname: "외부인" },
     ])
     .returning({ id: users.id, authUid: users.authUid });
+  await db.insert(authSessions).values({
+    authUid: ownerAuthUid,
+    fcmToken: "owner-fcm-token",
+    expiresAt: new Date("9999-12-31"),
+  });
   const userIdOf = (authUid: string): string => {
     const id = insertedUsers.find((u) => u.authUid === authUid)?.id;
     if (!id) throw new Error(`유저 픽스처 없음: ${authUid}`);
@@ -414,7 +419,9 @@ describe("방 합류 알림", () => {
         payload: { roomId: sharedRoomId },
       },
     ]);
-    expect(sentTokens.slice(sentBefore)).toEqual([["owner-fcm-token"]]);
+    expect(sentTokens.slice(sentBefore).filter((t) => t.length)).toEqual([
+      ["owner-fcm-token"],
+    ]);
   });
 
   it("이미 멤버면 알림을 다시 남기지 않는다", async () => {

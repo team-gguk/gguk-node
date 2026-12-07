@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
-import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
+import { authSessions } from "../account/auth-session.schema";
 import { pins } from "../pin/pin.schema";
 import { pinComments } from "../pin/pin-comment.schema";
 import { places } from "../place/place.schema";
@@ -19,7 +20,6 @@ export type TopCommentedPlace = {
   pinId: string;
   placeName: string;
   thumbnailUrl: string | null;
-  fcmToken: string | null;
 };
 
 export type RecordNotificationInput = {
@@ -54,7 +54,6 @@ export class NotificationRepository extends BaseRepository {
     const ranked = this.db
       .select({
         userId: roomMembers.userId,
-        fcmToken: users.fcmToken,
         placeId: places.id,
         placeName: places.name,
         // 그 장소 핀들의 대표 이미지 중 최빈값. mode()가 NULL을 무시하므로
@@ -104,13 +103,12 @@ export class NotificationRepository extends BaseRepository {
           )`,
         ),
       )
-      .groupBy(roomMembers.userId, users.fcmToken, places.id)
+      .groupBy(roomMembers.userId, places.id)
       .as("ranked");
 
     return this.db
       .select({
         userId: ranked.userId,
-        fcmToken: ranked.fcmToken,
         placeId: ranked.placeId,
         pinId: ranked.pinId,
         placeName: ranked.placeName,
@@ -120,13 +118,20 @@ export class NotificationRepository extends BaseRepository {
       .where(eq(ranked.rank, 1));
   }
 
-  async findPushToken(userId: string): Promise<string | null> {
-    const [row] = await this.db
-      .select({ fcmToken: users.fcmToken })
+  /** 만료된 세션을 뺀 모든 기기의 토큰을 중복 없이 돌려준다. */
+  async findPushTokens(userId: string): Promise<string[]> {
+    const rows = await this.db
+      .selectDistinct({ token: authSessions.fcmToken })
       .from(users)
-      .where(and(eq(users.id, userId), isNull(users.deletedAt)));
-
-    return row?.fcmToken ?? null;
+      .innerJoin(authSessions, eq(authSessions.authUid, users.authUid))
+      .where(
+        and(
+          eq(users.id, userId),
+          isNull(users.deletedAt),
+          gt(authSessions.expiresAt, sql`now()`),
+        ),
+      );
+    return rows.map((row) => row.token).filter((token) => token !== null);
   }
 
   async findPage(
