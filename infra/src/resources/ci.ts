@@ -4,7 +4,7 @@ import { prefix, project } from "@/config";
 import { enabledServices } from "@/resources/apis";
 
 // GitHub Actions authenticates via OIDC
-const githubRepository = "mash-up-kr/Team-MINO-Node";
+const githubRepository = "team-gguk/gguk-node";
 
 export const infraServiceAccount = `${prefix}-infra@${project}.iam.gserviceaccount.com`;
 
