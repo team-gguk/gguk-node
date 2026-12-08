@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { AppModule } from "../../../src/app.module";
 import { DatabaseService } from "../../../src/infrastructures/db/database.service";
 import { authSessions } from "../../../src/modules/account/auth-session.schema";
+import { userIdentities } from "../../../src/modules/account/user-identity.schema";
 import { authHeaders, withFakeTokenVerifier } from "../../auth";
 import { startApp } from "../../start-app";
 
@@ -51,6 +52,7 @@ describe("유저 등록", () => {
     };
     expect(data.nickname).toBe("꾹이");
     expect(data.avatar).toEqual({ color: "red" });
+    expect(data.identities).toEqual([]);
     expect(data.id).toBeString();
     expect(data).not.toContainKey("personalRoom");
   });
@@ -100,6 +102,59 @@ describe("유저 등록", () => {
 });
 
 describe("내 프로필", () => {
+  it("등록·조회·수정 모두 내 로그인 수단의 provider와 linkedAt만 반환한다", async () => {
+    const uid = randomUUID();
+    const first = new Date("2026-01-01T00:00:00Z");
+    const second = new Date("2026-01-02T00:00:00Z");
+    await db.insert(userIdentities).values([
+      {
+        authUid: uid,
+        provider: "apple",
+        providerSub: randomUUID(),
+        linkedAt: second,
+        appleRefreshToken: "test-only",
+        appleClientId: "test.app",
+      },
+      {
+        authUid: uid,
+        provider: "google",
+        providerSub: randomUUID(),
+        linkedAt: first,
+      },
+      { authUid: randomUUID(), provider: "kakao", providerSub: randomUUID() },
+    ]);
+    const registered = await register(uid, {
+      nickname: "꾹이",
+      avatar: { color: "red" },
+    });
+    const url = `${baseUrl}/api/v1/users/me`;
+    const fetched = await fetch(url, { headers: authHeaders(uid) });
+    const patched = await fetch(url, {
+      method: "PATCH",
+      headers: { ...authHeaders(uid), "Content-Type": "application/json" },
+      body: JSON.stringify({ nickname: "수정" }),
+    });
+    expect([registered.status, fetched.status, patched.status]).toEqual([
+      201, 200, 200,
+    ]);
+    for (const response of [registered, fetched, patched]) {
+      const { data } = (await response.json()) as {
+        data: Record<string, unknown>;
+      };
+      expect(Object.keys(data).sort()).toEqual([
+        "avatar",
+        "createdAt",
+        "id",
+        "identities",
+        "nickname",
+      ]);
+      expect(data.identities).toEqual([
+        { provider: "google", linkedAt: first.toISOString() },
+        { provider: "apple", linkedAt: second.toISOString() },
+      ]);
+    }
+  });
+
   it("Bearer 토큰으로 요청 유저를 식별한다", async () => {
     const response = await fetch(`${baseUrl}/api/v1/users/me`, {
       headers: authHeaders(authUid),
