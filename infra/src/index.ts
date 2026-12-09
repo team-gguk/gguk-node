@@ -3,6 +3,7 @@ import { service } from "@/resources/cloud-run";
 import {
   devHomeServerServiceAccount,
   devPlaceExtractionQueue,
+  devTasksInvokerServiceAccount,
 } from "@/resources/dev-homeserver";
 import { customDomain, inviteDomain } from "@/resources/hosting";
 import { developer, serverServiceAccount } from "@/resources/identity";
@@ -37,6 +38,8 @@ export const taskInvokerServiceAccountEmail = taskInvokerServiceAccount.email;
 export const devHomeServerServiceAccountEmail =
   devHomeServerServiceAccount.email;
 export const devPlaceExtractionQueueId = devPlaceExtractionQueue.id;
+export const devTasksInvokerServiceAccountEmail =
+  devTasksInvokerServiceAccount.email;
 export const placeImagesLocalBucketName = placeImagesLocalBucket.name;
 export const placeImagesProdBucketName = placeImagesProdBucket.name;
 export const placeVideosLocalBucketName = placeVideosLocalBucket.name;

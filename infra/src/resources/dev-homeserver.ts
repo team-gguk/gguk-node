@@ -10,7 +10,6 @@ import {
   placeImagesLocalBucket,
   placeVideosLocalBucket,
 } from "@/resources/storage";
-import { taskInvokerServiceAccount } from "@/resources/tasks";
 
 // 홈서버 개발 API가 쓰는 SA. 운영 Cloud Run 런타임 SA와 분리해 권한 범위를 개발용으로 한정한다.
 export const devHomeServerServiceAccount = new gcp.serviceaccount.Account(
@@ -18,6 +17,15 @@ export const devHomeServerServiceAccount = new gcp.serviceaccount.Account(
   {
     accountId: `${prefix}-dev-homeserver`,
     displayName: `${prefix} dev home server`,
+  },
+);
+
+// 개발 큐 태스크의 호출 신원. 운영 tasks-invoker와 분리하려고 따로 둔다. 이 SA에는 IAM 권한을 주지 않는다(운영 Cloud Run 호출 불가).
+export const devTasksInvokerServiceAccount = new gcp.serviceaccount.Account(
+  `${prefix}-dev-invoker`,
+  {
+    accountId: `${prefix}-dev-invoker`,
+    displayName: `${prefix} dev Cloud Tasks invoker`,
   },
 );
 
@@ -54,15 +62,12 @@ new gcp.cloudtasks.QueueIamMember(
   },
 );
 
-// 태스크에 tasks-invoker SA 신원(OIDC)을 붙이려면 그 SA에 대한 actAs 권한이 필요하다.
-new gcp.serviceaccount.IAMMember(
-  `${prefix}-dev-homeserver-tasks-invoker-actas`,
-  {
-    serviceAccountId: taskInvokerServiceAccount.name,
-    role: "roles/iam.serviceAccountUser",
-    member: pulumi.interpolate`serviceAccount:${devHomeServerServiceAccount.email}`,
-  },
-);
+// 개발 큐 태스크에 붙일 호출 신원은 운영 tasks-invoker가 아니라 개발 전용 SA로 분리한다. 운영 Cloud Run을 호출할 권한이 없어, 개발 키로 운영 내부 API를 칠 수 없다.
+new gcp.serviceaccount.IAMMember(`${prefix}-dev-homeserver-dev-invoker-actas`, {
+  serviceAccountId: devTasksInvokerServiceAccount.name,
+  role: "roles/iam.serviceAccountUser",
+  member: pulumi.interpolate`serviceAccount:${devHomeServerServiceAccount.email}`,
+});
 
 // Vertex Gemini 호출용.
 new gcp.projects.IAMMember(`${prefix}-dev-homeserver-vertex-user`, {
