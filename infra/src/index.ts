@@ -1,5 +1,10 @@
 import { authConfig } from "@/resources/auth";
 import { service } from "@/resources/cloud-run";
+import {
+  devPlaceExtractionQueue,
+  devServerServiceAccount,
+  devTasksInvokerServiceAccount,
+} from "@/resources/dev-server";
 import { customDomain, inviteDomain } from "@/resources/hosting";
 import { developer, serverServiceAccount } from "@/resources/identity";
 import { dbKeepAliveJob, topCommentedReminderJob } from "@/resources/scheduler";
@@ -30,6 +35,10 @@ export const dbKeepAliveJobName = dbKeepAliveJob.name;
 export const topCommentedReminderJobName = topCommentedReminderJob.name;
 export const placeExtractionQueueId = placeExtractionQueue.id;
 export const taskInvokerServiceAccountEmail = taskInvokerServiceAccount.email;
+export const devServerServiceAccountEmail = devServerServiceAccount.email;
+export const devPlaceExtractionQueueId = devPlaceExtractionQueue.id;
+export const devTasksInvokerServiceAccountEmail =
+  devTasksInvokerServiceAccount.email;
 export const placeImagesLocalBucketName = placeImagesLocalBucket.name;
 export const placeImagesProdBucketName = placeImagesProdBucket.name;
 export const placeVideosLocalBucketName = placeVideosLocalBucket.name;
