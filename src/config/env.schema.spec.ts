@@ -5,6 +5,8 @@ import { validateEnv } from "./env.schema";
 const requiredEnvironment = {
   DATABASE_URL: "postgres://postgres:postgres@localhost:5432/team_mino",
   GOOGLE_CLOUD_PROJECT: "test-project",
+  AUTH_ACCESS_TOKEN_SECRET: "a".repeat(32),
+  AUTH_REFRESH_TOKEN_SECRET: "r".repeat(32),
   INSTAGRAM_DOC_ID: "test",
   KAKAO_REST_API_KEY: "test",
   CLOUD_TASKS_INVOKER_EMAIL: "invoker@x.iam.gserviceaccount.com",

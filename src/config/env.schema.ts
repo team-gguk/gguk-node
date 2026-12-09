@@ -49,13 +49,13 @@ const envSchema = v.pipe(
     /*
      * ── 소셜 로그인 ─────────────────────────────────────────────────────
      *
-     * 구현 전이라 전부 optional이다. 구현하면서 필수로 바꾼다.
+     * 아직 구현하지 않은 값은 optional이다. 구현하면서 필수로 바꾼다.
      * Apple의 aud와 team id는 위의 IOS_BUNDLE_IDS, IOS_TEAM_ID를 쓴다.
      */
     // 꾹 access 토큰(HS256) 서명 키
-    AUTH_ACCESS_TOKEN_SECRET: v.optional(v.pipe(v.string(), v.minLength(32))),
+    AUTH_ACCESS_TOKEN_SECRET: v.pipe(v.string(), v.minLength(32)),
     // refresh 토큰 HMAC 키
-    AUTH_REFRESH_TOKEN_SECRET: v.optional(v.pipe(v.string(), v.minLength(32))),
+    AUTH_REFRESH_TOKEN_SECRET: v.pipe(v.string(), v.minLength(32)),
     // Google ID 토큰의 aud로 허용할 OAuth client ID. 플랫폼별로 쉼표로 여러 개.
     GOOGLE_CLIENT_IDS: v.optional(v.pipe(v.string(), v.minLength(1))),
     // Kakao ID 토큰의 aud. 앱 SDK로 로그인하면 REST 키가 아니라 네이티브 앱 키다.
