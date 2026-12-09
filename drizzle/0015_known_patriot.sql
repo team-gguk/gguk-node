@@ -1,0 +1,1 @@
+ALTER TABLE "user_identities" ADD COLUMN "apple_client_id" text;

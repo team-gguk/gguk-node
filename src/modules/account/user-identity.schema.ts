@@ -18,6 +18,8 @@ export const userIdentities = pgTable(
     providerSub: text().notNull(),
     // 연결 해제나 탈퇴 때 Apple 토큰을 폐기하는 데 쓴다. Apple 연결에만 있다.
     appleRefreshToken: text(),
+    // refresh token을 발급한 Apple 클라이언트(번들 ID). 폐기 요청에 필요하다.
+    appleClientId: text(),
     linkedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
