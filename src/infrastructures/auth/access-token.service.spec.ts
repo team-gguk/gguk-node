@@ -8,7 +8,8 @@ import type { FirebaseTokenVerifier } from "./firebase-token-verifier";
 import { MigratingTokenVerifier } from "./migrating-token-verifier";
 
 const SECRET = "s".repeat(32);
-const claims = { uid: "user-1", sid: "session-1" };
+const SESSION_ID = "00000000-0000-4000-8000-000000000001";
+const claims = { uid: "user-1", sid: SESSION_ID };
 const service = new AccessTokenService({
   getOrThrow: () => SECRET,
 } as never);
@@ -17,7 +18,7 @@ function customToken({
   alg = "HS256",
   secret = SECRET,
   iss = ACCESS_TOKEN_ISSUER,
-  payload = { sid: "session-1" } as Record<string, unknown>,
+  payload = { sid: SESSION_ID } as Record<string, unknown>,
 } = {}) {
   return new SignJWT(payload)
     .setProtectedHeader({ alg })
@@ -55,7 +56,7 @@ describe("AccessTokenService", () => {
     [
       "서명 없음",
       () =>
-        new UnsecuredJWT({ sid: "session-1" })
+        new UnsecuredJWT({ sid: SESSION_ID })
           .setIssuer(ACCESS_TOKEN_ISSUER)
           .setSubject("user-1")
           .setExpirationTime("1h")
