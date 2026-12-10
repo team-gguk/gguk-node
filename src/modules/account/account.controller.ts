@@ -14,10 +14,9 @@ import {
   ApiTags,
 } from "@nestjs/swagger";
 import { AuthUid } from "../../common/decorators/auth-uid.decorator";
-import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireAuthUid } from "../../common/decorators/require-auth-uid.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
-import type { RequestUser } from "../../common/guards/current-user.guard";
+import { SessionId } from "../../common/decorators/session-id.decorator";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
 import {
   errorApiSchema,
@@ -32,10 +31,13 @@ import {
   socialCredentialSchema,
 } from "./account.dto";
 
-// 계약 리뷰용 뼈대다. 핸들러는 아직 구현하지 않았다.
+import { IdentityService } from "./identity.service";
+
 @ApiTags("user")
 @Controller("api/v1/users/me")
 export class AccountController {
+  constructor(private readonly identities: IdentityService) {}
+
   @Post("identities")
   // RequireCurrentUser의 401 문서를 덮어써야 하므로 그 위에 둔다.
   @ApiResponse({
@@ -87,10 +89,11 @@ export class AccountController {
     schema: errorApiSchema("PROVIDER_UNAVAILABLE"),
   })
   linkIdentity(
-    @CurrentUser() _user: RequestUser,
-    @Body(new ValibotPipe(socialCredentialSchema)) _body: SocialCredential,
-  ): never {
-    throw new NotImplementedException();
+    @AuthUid() authUid: string,
+    @SessionId() sid: string | null,
+    @Body(new ValibotPipe(socialCredentialSchema)) body: SocialCredential,
+  ) {
+    return this.identities.link(authUid, sid, body);
   }
 
   @Delete("identities/:provider")
@@ -125,11 +128,12 @@ export class AccountController {
     schema: errorApiSchema("PROVIDER_UNAVAILABLE"),
   })
   unlinkIdentity(
-    @CurrentUser() _user: RequestUser,
+    @AuthUid() authUid: string,
+    @SessionId() sid: string | null,
     @Param("provider", new ValibotPipe(providerParamSchema))
-    _provider: IdentityProvider,
-  ): never {
-    throw new NotImplementedException();
+    provider: IdentityProvider,
+  ) {
+    return this.identities.unlink(authUid, sid, provider);
   }
 
   @Delete()
