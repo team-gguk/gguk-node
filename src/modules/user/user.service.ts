@@ -80,7 +80,11 @@ export class UserService {
     return row;
   }
 
-  updatePushToken(authUid: string, token: string): Promise<void> {
-    return this.userRepository.updatePushToken(authUid, token);
+  updatePushToken(
+    authUid: string,
+    sessionId: string | null,
+    token: string,
+  ): Promise<void> {
+    return this.userRepository.updatePushToken(authUid, sessionId, token);
   }
 }
