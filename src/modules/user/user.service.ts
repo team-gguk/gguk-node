@@ -7,7 +7,7 @@ import {
 } from "../room/room.constant";
 import type { RegisterUserRequest, UpdateProfileRequest } from "./user.dto";
 import { UserRepository } from "./user.repository";
-import type { UserProfileResponse } from "./user.type";
+import type { UserProfileResponse, UserProfileRow } from "./user.type";
 
 @Injectable()
 export class UserService {
@@ -37,7 +37,7 @@ export class UserService {
       if (!user) {
         throw new Error("유저 등록에 실패했습니다.");
       }
-      return user;
+      return this.withIdentities(user);
     } catch (error) {
       if (isUniqueViolation(error)) {
         throw new AppException(
@@ -59,7 +59,7 @@ export class UserService {
         HttpStatus.NOT_FOUND,
       );
     }
-    return row;
+    return this.withIdentities(row);
   }
 
   async updateProfile(
@@ -77,7 +77,14 @@ export class UserService {
         HttpStatus.NOT_FOUND,
       );
     }
-    return row;
+    return this.withIdentities(row);
+  }
+
+  private async withIdentities(
+    profile: UserProfileRow,
+  ): Promise<UserProfileResponse> {
+    const identities = await this.userRepository.findIdentities(profile.id);
+    return { ...profile, identities };
   }
 
   updatePushToken(

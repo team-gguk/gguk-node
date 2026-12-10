@@ -1,3 +1,4 @@
+import type { IdentityProvider } from "../account/account.dto";
 import type { UserAvatar } from "./user.schema";
 
 export type UserProfileRow = {
@@ -23,5 +24,6 @@ export type UpdateProfileInput = {
   avatar?: UserAvatar;
 };
 
-/** 프로필 조회 행이 곧 응답 형태다(avatar jsonb 통째 전달). */
-export type UserProfileResponse = UserProfileRow;
+export type UserProfileResponse = UserProfileRow & {
+  identities: { provider: IdentityProvider; linkedAt: Date }[];
+};

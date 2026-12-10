@@ -4,7 +4,7 @@ import { ConfigService } from "@nestjs/config";
 import { AppException } from "../../common/exceptions/app.exception";
 import type { Env } from "../../config/env.schema";
 import { AccessTokenService } from "../../infrastructures/auth/access-token.service";
-import type { TokenPair } from "./account.type";
+import type { SessionTransaction, TokenPair } from "./account.type";
 import { type AuthSession, SessionRepository } from "./session.repository";
 
 @Injectable()
@@ -26,15 +26,20 @@ export class SessionService {
    * 새 세션을 만든다. refresh 토큰은 게스트 10년, 그 밖에는 90일 유효하다.
    * replaceSid를 주면 그 세션을 폐기하고 푸시 토큰을 새 세션으로 옮긴다.
    */
-  async issue(authUid: string, replaceSid?: string): Promise<TokenPair> {
+  async issue(
+    authUid: string,
+    replaceSid?: string,
+    tx?: SessionTransaction,
+  ): Promise<TokenPair> {
     const now = new Date();
     const session = await this.sessionRepository.create(
       {
         authUid,
         rotatedAt: now,
-        expiresAt: await this.expiresAt(authUid, now),
+        expiresAt: await this.expiresAt(authUid, now, tx),
       },
       replaceSid,
+      tx,
     );
     return await this.toTokenPair(session);
   }
@@ -76,8 +81,14 @@ export class SessionService {
     await this.sessionRepository.delete(sid);
   }
 
-  private async expiresAt(authUid: string, now: Date): Promise<Date> {
-    const days = (await this.sessionRepository.isGuest(authUid)) ? 3650 : 90;
+  private async expiresAt(
+    authUid: string,
+    now: Date,
+    tx?: SessionTransaction,
+  ): Promise<Date> {
+    const days = (await this.sessionRepository.isGuest(authUid, tx))
+      ? 3650
+      : 90;
     return new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
   }
 

@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
+import type { SessionTransaction } from "./account.type";
 import { authSessions, legacySessionId } from "./auth-session.schema";
 import { userIdentities } from "./user-identity.schema";
 
@@ -8,8 +9,8 @@ export type AuthSession = typeof authSessions.$inferSelect;
 
 @Injectable()
 export class SessionRepository extends BaseRepository {
-  async isGuest(authUid: string): Promise<boolean> {
-    const [identity] = await this.db
+  async isGuest(authUid: string, tx?: SessionTransaction): Promise<boolean> {
+    const [identity] = await (tx ?? this.db)
       .select({ id: userIdentities.id })
       .from(userIdentities)
       .where(eq(userIdentities.authUid, authUid))
@@ -21,8 +22,9 @@ export class SessionRepository extends BaseRepository {
   async create(
     values: { authUid: string; rotatedAt: Date; expiresAt: Date },
     replaceSid?: string,
+    outerTx?: SessionTransaction,
   ): Promise<AuthSession> {
-    return await this.db.transaction(async (tx) => {
+    const replace = async (tx: SessionTransaction) => {
       const [previous] = await tx
         .delete(authSessions)
         .where(
@@ -34,7 +36,8 @@ export class SessionRepository extends BaseRepository {
         .values({ ...values, fcmToken: previous?.fcmToken })
         .returning();
       return session;
-    });
+    };
+    return outerTx ? replace(outerTx) : this.db.transaction(replace);
   }
 
   async findActive(sid: string, now: Date): Promise<AuthSession | undefined> {
