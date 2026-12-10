@@ -33,7 +33,7 @@ export function createSentryOptions(
     defaultIntegrations: false,
     // 워커가 원본 오류를 ServiceUnavailableException으로 감싸 던진다. cause 체인을
     // 따라가지 않으면 래퍼만 올라오고 진짜 원인(DB 연결 끊김 등)이 유실된다.
-    integrations: [linkedErrorsIntegration()],
+    integrations: [linkedErrorsIntegration({ limit: 20 })],
     dsn,
     environment: environment.NODE_ENV ?? "development",
     release,
