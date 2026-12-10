@@ -106,10 +106,20 @@ describe("Geocoder", () => {
   });
 
   it("모든 provider가 실패하면 GEOCODER_ALL_PROVIDERS_FAILED(502)를 던진다", async () => {
+    const kakaoFailure = new Error("kakao down");
+    const googleFailure = new Error("google down");
     const failedProvider = makeProvider({
-      search: jest.fn().mockRejectedValue(new Error("provider down")),
+      search: jest.fn().mockRejectedValue(kakaoFailure),
     });
-    const geocoder = new GeocoderService([failedProvider]);
+    const geocoder = new GeocoderService([
+      failedProvider,
+      makeProvider({
+        name: "google",
+        search: async () => {
+          throw googleFailure;
+        },
+      }),
+    ]);
 
     const error = await geocoder.searchAll(query).then(
       () => undefined,
@@ -117,6 +127,12 @@ describe("Geocoder", () => {
     );
 
     expect(error).toBeInstanceOf(AppException);
-    expect(error).toMatchObject({ errorCode: "GEOCODER_ALL_PROVIDERS_FAILED" });
+    if (!(error instanceof AppException)) throw error;
+    expect(error.errorCode).toBe("GEOCODER_ALL_PROVIDERS_FAILED");
+    expect(error.cause).toBeInstanceOf(AggregateError);
+    if (!(error.cause instanceof AggregateError)) throw error;
+    expect(error.cause.errors).toHaveLength(2);
+    expect(error.cause.errors[0]).toBe(kakaoFailure);
+    expect(error.cause.errors[1]).toBe(googleFailure);
   });
 });
