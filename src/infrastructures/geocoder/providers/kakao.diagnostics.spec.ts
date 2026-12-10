@@ -119,6 +119,9 @@ describe("Kakao failure diagnostics", () => {
 
   it("주소 조회가 실패해 키워드 검색으로 폴백해도 실패 맥락을 남긴다", async () => {
     const { fetchSpy, warnSpy } = setup();
+    const debugSpy = spyOn(Logger.prototype, "debug").mockImplementation(
+      () => undefined,
+    );
     const cause = new TypeError("connection reset");
     fetchSpy
       .mockRejectedValueOnce(cause)
@@ -127,11 +130,19 @@ describe("Kakao failure diagnostics", () => {
     const result = await provider.search({ ...query, areaType: "address" });
 
     expect(result).toEqual([]);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         endpoint: "/v2/local/search/address.json",
         query: query.areaName,
         err: expect.objectContaining({ cause }),
+      }),
+      expect.any(String),
+    );
+    expect(debugSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        areaName: query.areaName,
+        fallback: "keyword",
       }),
       expect.any(String),
     );

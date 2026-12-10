@@ -155,7 +155,7 @@ export class KakaoProvider implements GeocoderProvider {
         error instanceof Error
           ? error
           : this.createInvalidResponseException(error);
-      this.logger.warn(
+      this.logger.debug(
         { err: failure, provider: this.name, areaName, fallback: "keyword" },
         "Kakao address lookup failed; falling back to keyword search",
       );

@@ -11,6 +11,7 @@ export type SentryEnvironment = {
 };
 
 export const SENTRY_FLUSH_TIMEOUT_MS = 2_000 as const;
+const SENTRY_LINKED_ERROR_LIMIT = 20;
 
 export function createSentryOptions(
   environment: SentryEnvironment,
@@ -33,7 +34,9 @@ export function createSentryOptions(
     defaultIntegrations: false,
     // 워커가 원본 오류를 ServiceUnavailableException으로 감싸 던진다. cause 체인을
     // 따라가지 않으면 래퍼만 올라오고 진짜 원인(DB 연결 끊김 등)이 유실된다.
-    integrations: [linkedErrorsIntegration({ limit: 20 })],
+    integrations: [
+      linkedErrorsIntegration({ limit: SENTRY_LINKED_ERROR_LIMIT }),
+    ],
     dsn,
     environment: environment.NODE_ENV ?? "development",
     release,

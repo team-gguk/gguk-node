@@ -5,7 +5,6 @@ import { defaultStackParser, type ErrorEvent, NodeClient } from "@sentry/bun";
 import type { Env } from "../../config/env.schema";
 import { createSentryOptions } from "../../config/sentry.config";
 import { GeocoderService } from "../../infrastructures/geocoder/geocoder.service";
-import { GoogleProvider } from "../../infrastructures/geocoder/providers/google.provider";
 import { KakaoProvider } from "../../infrastructures/geocoder/providers/kakao.provider";
 import { geocodePlaceQueries } from "./place-geocoding";
 
@@ -23,9 +22,15 @@ describe("Place geocoding diagnostics", () => {
     const config = new ConfigService<Env>({
       KAKAO_REST_API_KEY: "test-api-key",
     });
+    const googleFailure = new Error("google down");
     const geocoder = new GeocoderService([
       new KakaoProvider(config),
-      new GoogleProvider(config),
+      {
+        name: "google",
+        search: async () => {
+          throw googleFailure;
+        },
+      },
     ]);
     const cause = Object.assign(new Error("getaddrinfo failed"), {
       code: "ENOTFOUND",
@@ -73,7 +78,7 @@ describe("Place geocoding diagnostics", () => {
         cause.message,
         "fetch failed",
         "카카오 장소 검색 요청에 실패했습니다.",
-        "Not implemented",
+        googleFailure.message,
         "장소 검색이 모두 실패했습니다.",
       ]),
     );
