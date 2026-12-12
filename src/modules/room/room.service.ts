@@ -147,6 +147,7 @@ export class RoomService {
 
     const transferred = await this.roomRepository.transferOwnerToMember(
       roomId,
+      userId,
       input.nextOwnerId,
     );
     if (!transferred) {
@@ -171,27 +172,18 @@ export class RoomService {
     }
     this.assertNotPersonal(room);
 
-    const leftAt = new Date();
-
-    if (room.ownerId !== userId) {
-      await this.roomRepository.softDeleteMembership(roomId, userId, leftAt);
-      return;
-    }
-
-    if (room.memberCount > 1) {
+    const left = await this.roomRepository.leaveSharedRoom(
+      roomId,
+      userId,
+      new Date(),
+    );
+    if (!left) {
       throw new AppException(
         "OWNER_TRANSFER_REQUIRED",
         "방장은 나가기 전에 다른 멤버에게 방장을 넘겨야 합니다.",
         HttpStatus.CONFLICT,
       );
     }
-
-    // 방장이 마지막 멤버면 나가기를 허용하고 방을 삭제한다
-    await this.roomRepository.softDeleteMembershipAndRoom(
-      roomId,
-      userId,
-      leftAt,
-    );
   }
 
   /** 방 멤버 목록. 방장 위임 대상 선택 모달용. */

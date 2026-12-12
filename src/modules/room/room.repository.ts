@@ -8,6 +8,7 @@ import {
   isNull,
   lte,
   max,
+  ne,
   sql,
 } from "drizzle-orm";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
@@ -15,6 +16,7 @@ import { pins } from "../pin/pin.schema";
 import { pinComments } from "../pin/pin-comment.schema";
 import { users } from "../user/user.schema";
 import { rooms } from "./room.schema";
+import { lockActiveRoom, lockActiveUser } from "./room.transaction";
 import type {
   CreateSharedRoomInput,
   MemberWithRoomRow,
@@ -109,6 +111,7 @@ export class RoomRepository extends BaseRepository {
     input: CreateSharedRoomInput,
   ): Promise<RoomRow> {
     return await this.db.transaction(async (tx) => {
+      await lockActiveUser(tx, ownerId);
       const [room] = await tx
         .insert(rooms)
         .values({
@@ -327,49 +330,51 @@ export class RoomRepository extends BaseRepository {
     return room;
   }
 
-  /** 방장 위임 — 대상이 활성 멤버일 때만 갱신하고 성공 여부를 돌려준다. */
+  /** 탈퇴로 방장이 바뀌거나 위임 대상이 나갔을 수 있어 같은 방의 변경을 직렬화한다. */
   async transferOwnerToMember(
     roomId: string,
+    ownerId: string,
     nextOwnerId: string,
   ): Promise<boolean> {
-    const updated = await this.db
-      .update(rooms)
-      .set({ ownerId: nextOwnerId })
-      .where(
-        and(
-          eq(rooms.id, roomId),
-          isNull(rooms.deletedAt),
-          exists(this.memberSubquery(nextOwnerId)),
-        ),
-      )
-      .returning({ id: rooms.id });
-    return updated.length > 0;
+    return this.db.transaction(async (tx) => {
+      const room = await lockActiveRoom(tx, roomId);
+      if (room?.ownerId !== ownerId) return false;
+
+      const updated = await tx
+        .update(rooms)
+        .set({ ownerId: nextOwnerId })
+        .where(
+          and(eq(rooms.id, roomId), exists(this.memberSubquery(nextOwnerId))),
+        )
+        .returning({ id: rooms.id });
+      return updated.length > 0;
+    });
   }
 
-  async softDeleteMembership(
+  /** 나가기 직전 회원 탈퇴로 방장을 넘겨받았을 수 있어, room lock을 잡고 다시 판정한다. */
+  async leaveSharedRoom(
     roomId: string,
     userId: string,
     at: Date,
-  ): Promise<void> {
-    await this.db
-      .update(roomMembers)
-      .set({ deletedAt: at })
-      .where(
-        and(
-          eq(roomMembers.roomId, roomId),
-          eq(roomMembers.userId, userId),
-          isNull(roomMembers.deletedAt),
-        ),
-      );
-  }
-
-  /** 마지막 멤버(방장) 나가기 — 멤버십과 방을 한 트랜잭션으로 soft delete. */
-  async softDeleteMembershipAndRoom(
-    roomId: string,
-    userId: string,
-    at: Date,
-  ): Promise<void> {
-    await this.db.transaction(async (tx) => {
+  ): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const room = await lockActiveRoom(tx, roomId);
+      if (!room) return true;
+      const isOwner = room.ownerId === userId;
+      if (isOwner) {
+        const [other] = await tx
+          .select({ id: roomMembers.id })
+          .from(roomMembers)
+          .where(
+            and(
+              eq(roomMembers.roomId, roomId),
+              ne(roomMembers.userId, userId),
+              isNull(roomMembers.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (other) return false;
+      }
       await tx
         .update(roomMembers)
         .set({ deletedAt: at })
@@ -380,10 +385,13 @@ export class RoomRepository extends BaseRepository {
             isNull(roomMembers.deletedAt),
           ),
         );
-      await tx
-        .update(rooms)
-        .set({ deletedAt: at })
-        .where(and(eq(rooms.id, roomId), isNull(rooms.deletedAt)));
+      if (isOwner) {
+        await tx
+          .update(rooms)
+          .set({ deletedAt: at })
+          .where(eq(rooms.id, roomId));
+      }
+      return true;
     });
   }
 }

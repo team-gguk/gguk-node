@@ -1,9 +1,10 @@
-import { Injectable } from "@nestjs/common";
+import { HttpStatus, Injectable } from "@nestjs/common";
 import { and, count, eq, isNull } from "drizzle-orm";
+import { AppException } from "../../common/exceptions/app.exception";
 import { DatabaseService } from "../../infrastructures/db/database.service";
-import { isUniqueViolation } from "../../infrastructures/db/db.error";
 import { pins } from "../pin/pin.schema";
-import { type RoomType, rooms } from "../room/room.schema";
+import { rooms } from "../room/room.schema";
+import { lockActiveRoom, lockActiveUser } from "../room/room.transaction";
 import { roomMembers } from "../room/room-member.schema";
 import { type UserAvatar, users } from "../user/user.schema";
 import { invitations } from "./invitation.schema";
@@ -17,91 +18,71 @@ export class InvitationRepository {
     return this.databaseService.db;
   }
 
-  async findActiveRoom(
-    roomId: string,
-  ): Promise<{ id: string; type: RoomType } | undefined> {
-    const [room] = await this.db
-      .select({ id: rooms.id, type: rooms.type })
-      .from(rooms)
-      .where(and(eq(rooms.id, roomId), isNull(rooms.deletedAt)))
-      .limit(1);
-
-    return room;
-  }
-
-  async findActiveMembership(
-    roomId: string,
-    userId: string,
-  ): Promise<{ id: string } | undefined> {
-    const [membership] = await this.db
-      .select({ id: roomMembers.id })
-      .from(roomMembers)
-      .where(
-        and(
-          eq(roomMembers.roomId, roomId),
-          eq(roomMembers.userId, userId),
-          isNull(roomMembers.deletedAt),
-        ),
-      )
-      .limit(1);
-
-    return membership;
-  }
-
-  async findActiveInvitationByMember(
-    roomId: string,
-    invitedBy: string,
-  ): Promise<{ code: string } | undefined> {
-    const [invitation] = await this.db
-      .select({ code: invitations.code })
-      .from(invitations)
-      .where(
-        and(
-          eq(invitations.roomId, roomId),
-          eq(invitations.invitedBy, invitedBy),
-          isNull(invitations.deletedAt),
-        ),
-      )
-      .limit(1);
-
-    return invitation;
-  }
-
-  /**
-   * 유니크에 걸리는 경우는 둘뿐입니다.
-   * - (room_id, invited_by): 동시 요청이라 이미 만들어진 초대를 돌려줍니다.
-   * - code: 새 코드로 재시도합니다.
-   */
   async createInvitation(
     roomId: string,
     invitedBy: string,
-    // 테스트에서 충돌을 재현할 수 있도록 바꿔 끼웁니다.
     nextCode: () => string = generateInvitationCode,
   ): Promise<{ code: string }> {
-    const maxAttempts = 5;
+    return this.db.transaction(async (tx) => {
+      await lockActiveUser(tx, invitedBy);
+      const room = await lockActiveRoom(tx, roomId);
+      if (!room) {
+        throw new AppException(
+          "ROOM_NOT_FOUND",
+          "방을 찾을 수 없습니다.",
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      if (room.type === "personal") {
+        throw new AppException(
+          "PERSONAL_ROOM_NOT_ALLOWED",
+          "개인방은 초대할 수 없습니다.",
+          HttpStatus.FORBIDDEN,
+        );
+      }
 
-    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-      try {
-        const [created] = await this.db
+      // 나가기와 탈퇴가 끝난 뒤에는 기존 초대도 돌려주지 않는다.
+      const [member] = await tx
+        .select({ code: invitations.code })
+        .from(roomMembers)
+        .leftJoin(
+          invitations,
+          and(
+            eq(invitations.roomId, roomMembers.roomId),
+            eq(invitations.invitedBy, roomMembers.userId),
+            isNull(invitations.deletedAt),
+          ),
+        )
+        .where(
+          and(
+            eq(roomMembers.roomId, roomId),
+            eq(roomMembers.userId, invitedBy),
+            isNull(roomMembers.deletedAt),
+          ),
+        );
+      if (!member) {
+        throw new AppException(
+          "NOT_ROOM_MEMBER",
+          "방의 멤버가 아닙니다.",
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      if (member.code) return { code: member.code };
+
+      // 같은 방은 직렬화되므로 다른 방에서 이미 쓴 코드만 재시도한다.
+      const maxAttempts = 5;
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        const [created] = await tx
           .insert(invitations)
           .values({ roomId, invitedBy, code: nextCode() })
+          .onConflictDoNothing({ target: invitations.code })
           .returning({ code: invitations.code });
-
-        return created;
-      } catch (error) {
-        if (!isUniqueViolation(error)) throw error;
-
-        const existing = await this.findActiveInvitationByMember(
-          roomId,
-          invitedBy,
-        );
-        if (existing) return existing;
+        if (created) return created;
       }
-    }
-
-    throw new Error(
-      `초대 코드를 ${maxAttempts}회 시도했지만 비어 있는 값을 찾지 못했습니다.`,
-    );
+      throw new Error(
+        `초대 코드를 ${maxAttempts}회 시도했지만 비어 있는 값을 찾지 못했습니다.`,
+      );
+    });
   }
 
   // 삭제된 방은 조인에서 함께 걸러집니다.
@@ -121,8 +102,10 @@ export class InvitationRepository {
         rooms,
         and(eq(invitations.roomId, rooms.id), isNull(rooms.deletedAt)),
       )
-      // 초대자가 탈퇴해도 soft delete라 행이 남습니다.
-      .innerJoin(users, eq(invitations.invitedBy, users.id))
+      .innerJoin(
+        users,
+        and(eq(invitations.invitedBy, users.id), isNull(users.deletedAt)),
+      )
       .where(and(eq(invitations.code, code), isNull(invitations.deletedAt)))
       .limit(1);
 
@@ -172,12 +155,37 @@ export class InvitationRepository {
     return rows.map((row) => row.userId);
   }
 
-  // 동시 요청으로 활성 유니크에 걸리면 이미 멤버이므로 그대로 둡니다.
-  async addMember(roomId: string, userId: string): Promise<void> {
-    try {
-      await this.db.insert(roomMembers).values({ roomId, userId });
-    } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
-    }
+  /** 실제로 합류한 요청만 알림을 보낸다. 방이나 초대가 사라졌다면 undefined. */
+  async addMember(
+    roomId: string,
+    userId: string,
+    inviteCode: string,
+  ): Promise<boolean | undefined> {
+    return this.db.transaction(async (tx) => {
+      await lockActiveUser(tx, userId);
+      const room = await lockActiveRoom(tx, roomId);
+      if (!room) return undefined;
+
+      // 최초 조회 이후 초대자가 탈퇴하면 방은 남아도 초대는 만료된다.
+      const [invite] = await tx
+        .select({ id: invitations.id })
+        .from(invitations)
+        .where(
+          and(
+            eq(invitations.roomId, roomId),
+            eq(invitations.code, inviteCode),
+            isNull(invitations.deletedAt),
+          ),
+        )
+        .for("share");
+      if (!invite) return undefined;
+
+      const [added] = await tx
+        .insert(roomMembers)
+        .values({ roomId, userId })
+        .onConflictDoNothing()
+        .returning({ id: roomMembers.id });
+      return !!added;
+    });
   }
 }
