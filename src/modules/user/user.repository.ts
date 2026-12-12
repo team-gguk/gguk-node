@@ -2,6 +2,10 @@ import { Injectable } from "@nestjs/common";
 import { and, eq, isNull } from "drizzle-orm";
 import { invalidToken } from "../../infrastructures/auth/token-verifier";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
+import {
+  ensureActiveSession,
+  lockAccount,
+} from "../account/account.transaction";
 import { authSessions, legacySessionId } from "../account/auth-session.schema";
 import { userIdentities } from "../account/user-identity.schema";
 import { rooms } from "../room/room.schema";
@@ -39,8 +43,13 @@ export class UserRepository extends BaseRepository {
   async createWithPersonalRoom(
     user: CreateUserInput,
     personalRoom: PersonalRoomInput,
+    sid: string | null,
   ): Promise<UserProfileRow | undefined> {
     return await this.db.transaction(async (tx) => {
+      // 이관·탈퇴를 기다린 요청이 폐기된 세션으로 프로필을 다시 만들지 않도록 한다.
+      await lockAccount(tx, user.authUid);
+      // 구버전 앱의 프로필 등록은 Firebase 인증만으로도 가능하다.
+      if (sid !== null) await ensureActiveSession(tx, user.authUid, sid);
       const [created] = await tx
         .insert(users)
         .values(user)

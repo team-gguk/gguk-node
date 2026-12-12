@@ -21,6 +21,7 @@ export class UserService {
   async register(
     authUid: string,
     input: RegisterUserRequest,
+    sid: string | null,
   ): Promise<UserProfileResponse> {
     try {
       const user = await this.userRepository.createWithPersonalRoom(
@@ -33,6 +34,7 @@ export class UserService {
           name: PERSONAL_ROOM_NAME,
           color: PERSONAL_ROOM_DEFAULT_COLOR,
         },
+        sid,
       );
       if (!user) {
         throw new Error("유저 등록에 실패했습니다.");

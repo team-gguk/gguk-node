@@ -48,10 +48,11 @@ export class UserController {
   })
   register(
     @AuthUid() authUid: string,
+    @SessionId() sid: string | null,
     @Body(new ValibotPipe(registerUserRequestSchema))
     body: RegisterUserRequest,
   ): Promise<UserProfileResponse> {
-    return this.userService.register(authUid, body);
+    return this.userService.register(authUid, body, sid);
   }
 
   @Get("me")
