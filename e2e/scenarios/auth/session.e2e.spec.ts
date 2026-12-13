@@ -48,7 +48,10 @@ afterAll(async () => {
 });
 
 async function issue(authUid: string = randomUUID(), replaceSid?: string) {
-  const pair = await service.issue(authUid, replaceSid);
+  const pair = await service.issue(
+    authUid,
+    replaceSid ? { sid: replaceSid } : undefined,
+  );
   return { authUid, pair, sid: pair.refreshToken.split(".")[0] };
 }
 
