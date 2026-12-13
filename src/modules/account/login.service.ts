@@ -31,7 +31,7 @@ export class LoginService {
     if (guest) await this.accounts.ensureGuest(guest);
     const identity = await this.social.verify(credential);
     return this.accounts.login(identity, guest, (authUid, tx) =>
-      this.sessions.issue(authUid, guest?.sid, tx),
+      this.sessions.issue(authUid, guest ?? "new", tx),
     );
   }
 

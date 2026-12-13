@@ -4,7 +4,11 @@ import { ConfigService } from "@nestjs/config";
 import { AppException } from "../../common/exceptions/app.exception";
 import type { Env } from "../../config/env.schema";
 import { AccessTokenService } from "../../infrastructures/auth/access-token.service";
-import type { SessionTransaction, TokenPair } from "./account.type";
+import type {
+  SessionSource,
+  SessionTransaction,
+  TokenPair,
+} from "./account.type";
 import { type AuthSession, SessionRepository } from "./session.repository";
 
 @Injectable()
@@ -24,11 +28,12 @@ export class SessionService {
 
   /**
    * 새 세션을 만든다. refresh 토큰은 게스트 10년, 그 밖에는 90일 유효하다.
-   * replaceSid를 주면 그 세션을 폐기하고 푸시 토큰을 새 세션으로 옮긴다.
+   * /auth/guest는 기본값으로 구버전 세션을 승계한다. 소셜 로그인은 현재 기기의
+   * 게스트 세션을 지정하거나, "new"로 기존 기기와 독립된 세션을 발급한다.
    */
   async issue(
     authUid: string,
-    replaceSid?: string,
+    source: SessionSource = "legacy",
     tx?: SessionTransaction,
   ): Promise<TokenPair> {
     const now = new Date();
@@ -38,7 +43,7 @@ export class SessionService {
         rotatedAt: now,
         expiresAt: await this.expiresAt(authUid, now, tx),
       },
-      replaceSid,
+      source,
       tx,
     );
     return await this.toTokenPair(session);

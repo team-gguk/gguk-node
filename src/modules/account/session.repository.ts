@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
-import type { SessionTransaction } from "./account.type";
+import type { SessionSource, SessionTransaction } from "./account.type";
 import { authSessions, legacySessionId } from "./auth-session.schema";
 import { userIdentities } from "./user-identity.schema";
 
@@ -18,26 +18,32 @@ export class SessionRepository extends BaseRepository {
     return !identity;
   }
 
-  /** 교체할 세션(없으면 구버전 앱의 세션)을 지우고 푸시 토큰을 새 세션으로 옮긴다. */
+  /** 세션을 교체할 때만 해당 기기의 푸시 토큰을 옮긴다. */
   async create(
     values: { authUid: string; rotatedAt: Date; expiresAt: Date },
-    replaceSid?: string,
+    source: SessionSource,
     outerTx?: SessionTransaction,
   ): Promise<AuthSession> {
-    const replace = async (tx: SessionTransaction) => {
-      const [previous] = await tx
-        .delete(authSessions)
-        .where(
-          eq(authSessions.id, replaceSid ?? legacySessionId(values.authUid)),
-        )
-        .returning({ fcmToken: authSessions.fcmToken });
+    const createSession = async (tx: SessionTransaction) => {
+      let fcmToken: string | null = null;
+      if (source !== "new") {
+        const sid =
+          source === "legacy" ? legacySessionId(values.authUid) : source.sid;
+        const [previous] = await tx
+          .delete(authSessions)
+          .where(eq(authSessions.id, sid))
+          .returning({ fcmToken: authSessions.fcmToken });
+        fcmToken = previous?.fcmToken ?? null;
+      }
       const [session] = await tx
         .insert(authSessions)
-        .values({ ...values, fcmToken: previous?.fcmToken })
+        .values({ ...values, fcmToken })
         .returning();
       return session;
     };
-    return outerTx ? replace(outerTx) : this.db.transaction(replace);
+    return outerTx
+      ? createSession(outerTx)
+      : this.db.transaction(createSession);
   }
 
   async findActive(sid: string, now: Date): Promise<AuthSession | undefined> {

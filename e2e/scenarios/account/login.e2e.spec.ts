@@ -119,6 +119,54 @@ describe("POST /auth/login", () => {
     ).toHaveLength(0);
   });
 
+  it("게스트 토큰 없이 로그인하면 구버전과 다른 기기의 푸시 토큰은 그대로 두고 새 세션에만 등록한다", async () => {
+    const sub = randomUUID();
+    const first = await login(sub);
+    const uid = await signedIn(first.clone());
+    await db.insert(users).values({ authUid: uid, nickname: "회원" });
+    const registerPush = async (
+      headers: Record<string, string>,
+      token: string,
+    ) => {
+      const response = await fetch(`${baseUrl}/api/v1/users/me/push-token`, {
+        method: "PUT",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      expect(response.status).toBe(200);
+    };
+    const bearer = async (response: Response) => {
+      const { data } = (await response.json()) as {
+        data: { accessToken: string };
+      };
+      return { Authorization: `Bearer ${data.accessToken}` };
+    };
+    const current = randomUUID();
+    const legacy = randomUUID();
+    await registerPush(await bearer(first), current);
+    await registerPush(authHeaders(uid), legacy);
+    const existing = await sessionsFor(uid);
+    expect(existing.map((row) => row.fcmToken).sort()).toEqual(
+      [current, legacy].sort(),
+    );
+
+    const second = await login(sub);
+    expect(await signedIn(second.clone())).toBe(uid);
+    const devices = await sessionsFor(uid);
+    expect(devices).toHaveLength(3);
+    for (const row of existing) expect(devices).toContainEqual(row);
+    const added = devices.find((device) => device.fcmToken === null);
+    expect(added).toBeDefined();
+
+    const token = randomUUID();
+    await registerPush(await bearer(second), token);
+    const updated = await sessionsFor(uid);
+    for (const row of existing) expect(updated).toContainEqual(row);
+    expect(updated.find((device) => device.id === added?.id)?.fcmToken).toBe(
+      token,
+    );
+  });
+
   it("제공자가 다르면 같은 sub라도 다른 계정으로 로그인한다", async () => {
     const sub = randomUUID();
     const google = await signedIn(await login(sub));
