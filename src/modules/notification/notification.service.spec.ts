@@ -1,5 +1,4 @@
 import { describe, expect, it, mock } from "bun:test";
-import type { RecordNotificationInput } from "./notification.repository";
 import { NotificationService } from "./notification.service";
 
 const input = {
@@ -12,9 +11,10 @@ const input = {
 
 function makeService(repository: Record<string, unknown> = {}) {
   const repo = {
-    record: mock(async (notice: RecordNotificationInput) => ({
-      ...notice,
-      id: "n1",
+    record: mock(async () => ({ id: "n1" })),
+    findStoredPush: mock(async () => ({
+      tokens: ["token-1", "token-2"],
+      payload: input.payload,
     })),
     findPushTokens: mock(() => Promise.resolve(["token-1", "token-2"])),
     ...repository,
@@ -55,8 +55,8 @@ describe("NotificationService.recordAndNotify", () => {
 
   it("이관 직전에 생성된 알림은 저장된 회원과 회원 핀으로 보낸다", async () => {
     const payload = { placeId: "place", pinId: "member-pin" };
-    const { service, findPushTokens, sendToTokens } = makeService({
-      record: mock(async () => ({ id: "n1", recipientId: "member", payload })),
+    const { service, findStoredPush, sendToTokens } = makeService({
+      findStoredPush: mock(async () => ({ tokens: ["member-token"], payload })),
     });
     await service.recordAndNotify({
       ...input,
@@ -64,9 +64,9 @@ describe("NotificationService.recordAndNotify", () => {
       recipientId: "guest",
       payload: { ...payload, pinId: "guest-pin" },
     });
-    expect(findPushTokens).toHaveBeenCalledWith("member");
+    expect(findStoredPush).toHaveBeenCalledWith("n1");
     expect(sendToTokens).toHaveBeenCalledWith(
-      ["token-1", "token-2"],
+      ["member-token"],
       expect.objectContaining({
         data: { type: "PIN_DUPLICATED", ...payload },
       }),
@@ -84,7 +84,7 @@ describe("NotificationService.recordAndNotify", () => {
 
   it.each([
     ["record", "NOTIFICATION_RECORD_FAILED"],
-    ["findPushTokens", "NOTIFICATION_PUSH_FAILED"],
+    ["findStoredPush", "NOTIFICATION_PUSH_FAILED"],
   ])("%s가 실패해도 던지지 않고 보고만 한다", async (method, errorCode) => {
     const error = new Error("db down");
     const { service, sendToTokens, report } = makeService({

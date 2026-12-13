@@ -37,7 +37,7 @@ export type RecordNotificationInput = {
 
 @Injectable()
 export class NotificationRepository extends BaseRepository {
-  async record(input: RecordNotificationInput) {
+  async record(input: RecordNotificationInput): Promise<{ id: string } | null> {
     return this.db.transaction(async (tx) => {
       const recipientId = await resolveTaskUserId(tx, input.recipientId);
       if (!recipientId) return null;
@@ -62,11 +62,7 @@ export class NotificationRepository extends BaseRepository {
             isNull(notifications.deletedAt),
           ),
         })
-        .returning({
-          id: notifications.id,
-          recipientId: notifications.recipientId,
-          payload: notifications.payload,
-        });
+        .returning({ id: notifications.id });
 
       return row ?? null;
     });
@@ -178,7 +174,32 @@ export class NotificationRepository extends BaseRepository {
       .where(eq(ranked.rank, 1));
   }
 
-  /** 만료된 세션을 뺀 모든 기기의 토큰을 중복 없이 돌려준다. */
+  /** 알림 저장 직후 이관돼도 현재 수신자의 토큰과 상세 링크를 같은 시점 기준으로 읽는다. */
+  async findStoredPush(notificationId: string) {
+    const rows = await this.db
+      .selectDistinct({
+        token: authSessions.fcmToken,
+        payload: notifications.payload,
+      })
+      .from(notifications)
+      .innerJoin(users, eq(users.id, notifications.recipientId))
+      .innerJoin(authSessions, eq(authSessions.authUid, users.authUid))
+      .where(
+        and(
+          eq(notifications.id, notificationId),
+          isNull(notifications.deletedAt),
+          isNull(users.deletedAt),
+          isNotNull(authSessions.fcmToken),
+          gt(authSessions.expiresAt, sql`now()`),
+        ),
+      );
+    return {
+      tokens: rows.map(({ token }) => token).filter((token) => token !== null),
+      payload: rows[0]?.payload,
+    };
+  }
+
+  /** 알림함에 남기지 않는 푸시도 만료된 세션을 빼고 중복 없이 돌려준다. */
   async findPushTokens(userId: string): Promise<string[]> {
     const rows = await this.db
       .selectDistinct({ token: authSessions.fcmToken })

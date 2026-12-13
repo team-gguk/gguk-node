@@ -662,12 +662,21 @@ describe("POST /auth/login — 기존 회원으로 게스트 데이터 이관", 
       key: randomUUID(),
       payload: { pinId: duplicate.id, placeId },
     };
-    expect(await signedIn(await login(sub, current.authorization))).toBe(owner);
     const repo = app.get(NotificationRepository);
-    expect(await repo.record(pending)).toMatchObject({
-      recipientId: to.id,
-      payload: { pinId: original.id, placeId },
-    });
+    const before = await repo.record({ ...pending, key: randomUUID() });
+    await db
+      .update(authSessions)
+      .set({ fcmToken: "current-device" })
+      .where(eq(authSessions.id, current.sid));
+    expect(await signedIn(await login(sub, current.authorization))).toBe(owner);
+    const after = await repo.record(pending);
+    if (!before || !after) throw new Error("이관 전후의 알림이 필요합니다.");
+    for (const { id } of [before, after]) {
+      expect(await repo.findStoredPush(id)).toEqual({
+        tokens: ["current-device"],
+        payload: { pinId: original.id, placeId },
+      });
+    }
     expect(await repo.record(pending)).toBeNull();
     expect(
       await db.$count(notifications, eq(notifications.recipientId, from.id)),
