@@ -7,9 +7,12 @@ import { users } from "../user/user.schema";
 import type { IdentityProvider } from "./account.dto";
 import { ensureActiveSession, lockAccount } from "./account.transaction";
 import type { SessionTransaction } from "./account.type";
+import {
+  lockIdentities,
+  type RevokeApple,
+  revokeAppleIdentity,
+} from "./identity.transaction";
 import { userIdentities } from "./user-identity.schema";
-
-type RevokeApple = (refreshToken: string, clientId: string) => Promise<void>;
 
 @Injectable()
 export class IdentityRepository extends BaseRepository {
@@ -106,13 +109,7 @@ export class IdentityRepository extends BaseRepository {
   ): Promise<void> {
     return this.db.transaction(async (tx) => {
       await this.lockRegisteredAccount(tx, authUid, sid);
-      // 재로그인이 Apple 자격정보를 갱신하는 동안 이전 토큰으로 폐기하지 않도록 행도 잠근다.
-      const identities = await tx
-        .select()
-        .from(userIdentities)
-        .where(eq(userIdentities.authUid, authUid))
-        .orderBy(userIdentities.provider)
-        .for("update");
+      const identities = await lockIdentities(tx, authUid);
       const target = identities.find(
         (identity) => identity.provider === provider,
       );
@@ -131,14 +128,7 @@ export class IdentityRepository extends BaseRepository {
         );
       }
       if (provider === "apple") {
-        if (!target.appleRefreshToken || !target.appleClientId) {
-          throw new AppException(
-            "PROVIDER_UNAVAILABLE",
-            "Apple 연결을 폐기할 수 없습니다.",
-            HttpStatus.BAD_GATEWAY,
-          );
-        }
-        await revokeApple(target.appleRefreshToken, target.appleClientId);
+        await revokeAppleIdentity(target, revokeApple);
       }
       await tx.delete(userIdentities).where(eq(userIdentities.id, target.id));
     });

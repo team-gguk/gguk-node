@@ -1,19 +1,8 @@
-import { HttpStatus, Injectable } from "@nestjs/common";
-import { AppException } from "../../common/exceptions/app.exception";
+import { Injectable } from "@nestjs/common";
 import { SocialVerifier } from "../../infrastructures/social/social-verifier";
 import type { IdentityProvider, SocialCredential } from "./account.dto";
 import { IdentityRepository } from "./identity.repository";
-
-function requireSessionId(sid: string | null): string {
-  if (sid === null) {
-    throw new AppException(
-      "GGUK_SESSION_REQUIRED",
-      "로그인 수단을 변경하려면 꾹 세션이 필요합니다.",
-      HttpStatus.FORBIDDEN,
-    );
-  }
-  return sid;
-}
+import { requireSessionId } from "./require-session-id";
 
 @Injectable()
 export class IdentityService {

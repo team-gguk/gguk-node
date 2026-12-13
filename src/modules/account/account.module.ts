@@ -11,6 +11,8 @@ import { IdentityService } from "./identity.service";
 import { LoginRepository } from "./login.repository";
 import { LoginService } from "./login.service";
 import { SessionModule } from "./session.module";
+import { WithdrawalRepository } from "./withdrawal.repository";
+import { WithdrawalService } from "./withdrawal.service";
 
 @Module({
   imports: [AuthModule, DatabaseModule, SessionModule, SocialModule],
@@ -22,6 +24,8 @@ import { SessionModule } from "./session.module";
     LoginService,
     IdentityRepository,
     IdentityService,
+    WithdrawalRepository,
+    WithdrawalService,
   ],
 })
 export class AccountModule {}
