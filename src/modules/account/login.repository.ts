@@ -4,6 +4,7 @@ import { and, eq, gt, ne, notExists, sql } from "drizzle-orm";
 import { AppException } from "../../common/exceptions/app.exception";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
 import type { VerifiedIdentity } from "../../infrastructures/social/social.type";
+import { lockAccount } from "./account.transaction";
 import type { LoginGuest, SessionTransaction, TokenPair } from "./account.type";
 import { authSessions, legacySessionId } from "./auth-session.schema";
 import { userIdentities } from "./user-identity.schema";
@@ -14,9 +15,7 @@ export class LoginRepository extends BaseRepository {
     const db = tx ?? this.db;
     if (tx) {
       // 같은 게스트가 여러 기기에서 동시에 첫 연결을 요청해도 한 번만 승격한다.
-      await tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${guest.uid}, 0))`,
-      );
+      await lockAccount(tx, guest.uid);
     }
     const linked = db
       .select({ id: userIdentities.id })
@@ -83,25 +82,13 @@ export class LoginRepository extends BaseRepository {
     });
 
     // 동시 첫 로그인도 하나의 계정으로 모인다. 재로그인 시 소유자와 최초 연결일은 유지한다.
-    const [saved] = apple
-      ? await insert
-          .onConflictDoUpdate({ target: providerKey, set: apple })
-          .returning(owner)
-      : await insert
-          .onConflictDoNothing({ target: providerKey })
-          .returning(owner);
-    if (saved) return saved.authUid;
-    const [existing] = await tx
-      .select(owner)
-      .from(userIdentities)
-      .where(
-        and(
-          eq(userIdentities.provider, identity.provider),
-          eq(userIdentities.providerSub, identity.sub),
-        ),
-      )
-      .for("share");
-    if (!existing) throw new Error("로그인할 소셜 계정을 찾을 수 없습니다.");
-    return existing.authUid;
+    // 해제와 재로그인이 겹쳐도, 로그인할 신원과 소유자를 같은 문장에서 확정한다.
+    const [saved] = await insert
+      .onConflictDoUpdate({
+        target: providerKey,
+        set: apple ?? { providerSub: identity.sub },
+      })
+      .returning(owner);
+    return saved.authUid;
   }
 }

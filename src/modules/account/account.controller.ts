@@ -14,10 +14,9 @@ import {
   ApiTags,
 } from "@nestjs/swagger";
 import { AuthUid } from "../../common/decorators/auth-uid.decorator";
-import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireAuthUid } from "../../common/decorators/require-auth-uid.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
-import type { RequestUser } from "../../common/guards/current-user.guard";
+import { SessionId } from "../../common/decorators/session-id.decorator";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
 import {
   errorApiSchema,
@@ -32,10 +31,13 @@ import {
   socialCredentialSchema,
 } from "./account.dto";
 
-// 계약 리뷰용 뼈대다. 핸들러는 아직 구현하지 않았다.
+import { IdentityService } from "./identity.service";
+
 @ApiTags("user")
 @Controller("api/v1/users/me")
 export class AccountController {
+  constructor(private readonly identities: IdentityService) {}
+
   @Post("identities")
   // RequireCurrentUser의 401 문서를 덮어써야 하므로 그 위에 둔다.
   @ApiResponse({
@@ -54,7 +56,8 @@ export class AccountController {
   @ApiOperation({
     summary: "로그인 수단 추가",
     description:
-      "현재 계정에 소셜 계정을 연결한다. 계정이 바뀌거나 토큰이 다시 발급되지는 않는다. " +
+      "꾹 access 토큰으로 로그인 수단이 이미 있는 회원 계정에 소셜 계정을 추가한다. " +
+      "게스트의 첫 연결은 POST /auth/login에서 진행한다. 추가 연결 시 현재 세션은 유지된다. " +
       "제공자마다 하나씩, 최대 세 개까지 연결할 수 있다.",
   })
   @ApiBody({
@@ -72,6 +75,13 @@ export class AccountController {
     schema: errorApiSchema("VALIDATION_ERROR"),
   })
   @ApiResponse({
+    status: 403,
+    description:
+      "Firebase 토큰은 POST /auth/guest에서 꾹 토큰으로 교환한다 (GGUK_SESSION_REQUIRED). " +
+      "게스트는 POST /auth/login에서 첫 소셜 로그인을 진행한다 (SOCIAL_LOGIN_REQUIRED).",
+    schema: errorApiSchema("GGUK_SESSION_REQUIRED", "SOCIAL_LOGIN_REQUIRED"),
+  })
+  @ApiResponse({
     status: 409,
     description:
       "다른 계정에 연결된 소셜 계정 (IDENTITY_ALREADY_LINKED) 또는 " +
@@ -87,10 +97,11 @@ export class AccountController {
     schema: errorApiSchema("PROVIDER_UNAVAILABLE"),
   })
   linkIdentity(
-    @CurrentUser() _user: RequestUser,
-    @Body(new ValibotPipe(socialCredentialSchema)) _body: SocialCredential,
-  ): never {
-    throw new NotImplementedException();
+    @AuthUid() authUid: string,
+    @SessionId() sid: string | null,
+    @Body(new ValibotPipe(socialCredentialSchema)) body: SocialCredential,
+  ) {
+    return this.identities.link(authUid, sid, body);
   }
 
   @Delete("identities/:provider")
@@ -98,7 +109,7 @@ export class AccountController {
   @ApiOperation({
     summary: "로그인 수단 해제",
     description:
-      "지정한 제공자의 연결을 해제한다. 마지막 로그인 수단은 해제할 수 없다. " +
+      "꾹 access 토큰으로 지정한 제공자의 연결을 해제한다. 마지막 로그인 수단은 해제할 수 없다. " +
       "Apple 연결을 해제하면 서버가 보관한 Apple 토큰도 폐기한다.",
   })
   @ApiParam({ name: "provider", enum: IDENTITY_PROVIDERS })
@@ -107,6 +118,12 @@ export class AccountController {
     status: 400,
     description: "지원하지 않는 provider (VALIDATION_ERROR)",
     schema: errorApiSchema("VALIDATION_ERROR"),
+  })
+  @ApiResponse({
+    status: 403,
+    description:
+      "Firebase 토큰은 POST /auth/guest에서 꾹 토큰으로 교환한다 (GGUK_SESSION_REQUIRED).",
+    schema: errorApiSchema("GGUK_SESSION_REQUIRED"),
   })
   @ApiResponse({
     status: 404,
@@ -125,11 +142,12 @@ export class AccountController {
     schema: errorApiSchema("PROVIDER_UNAVAILABLE"),
   })
   unlinkIdentity(
-    @CurrentUser() _user: RequestUser,
+    @AuthUid() authUid: string,
+    @SessionId() sid: string | null,
     @Param("provider", new ValibotPipe(providerParamSchema))
-    _provider: IdentityProvider,
-  ): never {
-    throw new NotImplementedException();
+    provider: IdentityProvider,
+  ) {
+    return this.identities.unlink(authUid, sid, provider);
   }
 
   @Delete()
