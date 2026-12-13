@@ -18,7 +18,7 @@ export class IdentityRepository extends BaseRepository {
   private async lockRegisteredAccount(
     tx: SessionTransaction,
     authUid: string,
-    sid: string | null,
+    sid: string,
   ) {
     await lockAccount(tx, authUid);
     const [user] = await tx
@@ -36,13 +36,11 @@ export class IdentityRepository extends BaseRepository {
     await this.ensureSession(authUid, sid, tx);
   }
 
-  async ensureSession(
+  private async ensureSession(
     authUid: string,
-    sid: string | null,
+    sid: string,
     tx?: SessionTransaction,
   ): Promise<void> {
-    // 구버전 앱의 검증된 Firebase 토큰에는 sid가 없다.
-    if (sid === null) return;
     const query = (tx ?? this.db)
       .select({ id: authSessions.id })
       .from(authSessions)
@@ -57,19 +55,35 @@ export class IdentityRepository extends BaseRepository {
     if (!session) throw invalidToken();
   }
 
-  link(authUid: string, sid: string | null, identity: VerifiedIdentity) {
+  private async requireLinkedProviders(
+    authUid: string,
+    tx?: SessionTransaction,
+  ) {
+    const providers = await (tx ?? this.db)
+      .select({ provider: userIdentities.provider })
+      .from(userIdentities)
+      .where(eq(userIdentities.authUid, authUid));
+    if (providers.length === 0) {
+      throw new AppException(
+        "SOCIAL_LOGIN_REQUIRED",
+        "첫 소셜 계정 연결은 소셜 로그인으로 진행해 주세요.",
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    return providers;
+  }
+
+  async ensureCanLink(authUid: string, sid: string): Promise<void> {
+    await this.ensureSession(authUid, sid);
+    await this.requireLinkedProviders(authUid);
+  }
+
+  link(authUid: string, sid: string, identity: VerifiedIdentity) {
     return this.db.transaction(async (tx) => {
       await this.lockRegisteredAccount(tx, authUid, sid);
-      const [linked] = await tx
-        .select({ id: userIdentities.id })
-        .from(userIdentities)
-        .where(
-          and(
-            eq(userIdentities.authUid, authUid),
-            eq(userIdentities.provider, identity.provider),
-          ),
-        );
-      if (linked) {
+      // 소셜 토큰 검증 중에 계정 상태가 바뀔 수 있어 lock 안에서 다시 확인한다.
+      const linked = await this.requireLinkedProviders(authUid, tx);
+      if (linked.some(({ provider }) => provider === identity.provider)) {
         throw new AppException(
           "PROVIDER_ALREADY_LINKED",
           "이미 연결된 제공자입니다.",
@@ -107,7 +121,7 @@ export class IdentityRepository extends BaseRepository {
 
   unlink(
     authUid: string,
-    sid: string | null,
+    sid: string,
     provider: IdentityProvider,
     revokeApple: RevokeApple,
   ): Promise<void> {
