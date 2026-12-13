@@ -3,6 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { invalidToken } from "../../infrastructures/auth/token-verifier";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
 import { authSessions, legacySessionId } from "../account/auth-session.schema";
+import { userIdentities } from "../account/user-identity.schema";
 import { rooms } from "../room/room.schema";
 import { roomMembers } from "../room/room-member.schema";
 import { users } from "./user.schema";
@@ -68,6 +69,18 @@ export class UserRepository extends BaseRepository {
 
       return created;
     });
+  }
+
+  async findIdentities(userId: string) {
+    return this.db
+      .select({
+        provider: userIdentities.provider,
+        linkedAt: userIdentities.linkedAt,
+      })
+      .from(users)
+      .innerJoin(userIdentities, eq(userIdentities.authUid, users.authUid))
+      .where(eq(users.id, userId))
+      .orderBy(userIdentities.linkedAt, userIdentities.provider);
   }
 
   async findActiveById(userId: string): Promise<UserProfileRow | undefined> {

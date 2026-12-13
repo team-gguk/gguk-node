@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Header,
   HttpCode,
   HttpStatus,
   NotImplementedException,
   Post,
+  Req,
 } from "@nestjs/common";
 import {
   ApiBearerAuth,
@@ -16,6 +18,7 @@ import {
 } from "@nestjs/swagger";
 import { AuthUid } from "../../common/decorators/auth-uid.decorator";
 import { RequireAuthUid } from "../../common/decorators/require-auth-uid.decorator";
+import { readRequestHeader } from "../../common/guards/request-header";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
 import {
   errorApiSchema,
@@ -30,11 +33,14 @@ import {
   socialCredentialSchema,
   tokenPairResponseApiSchema,
 } from "./account.dto";
+import type { TokenPair } from "./account.type";
+import { LoginService } from "./login.service";
 
-// 계약 리뷰용 뼈대다. 핸들러는 아직 구현하지 않았다.
 @ApiTags("auth")
 @Controller("api/v1/auth")
 export class AuthController {
+  constructor(private readonly loginService: LoginService) {}
+
   @Post("guest")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -68,6 +74,7 @@ export class AuthController {
   }
 
   @Post("login")
+  @Header("Cache-Control", "no-store")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: "소셜 로그인",
@@ -115,9 +122,13 @@ export class AuthController {
     schema: errorApiSchema("PROVIDER_UNAVAILABLE"),
   })
   login(
-    @Body(new ValibotPipe(socialCredentialSchema)) _body: SocialCredential,
-  ): never {
-    throw new NotImplementedException();
+    @Body(new ValibotPipe(socialCredentialSchema)) body: SocialCredential,
+    @Req() request: unknown,
+  ): Promise<TokenPair> {
+    return this.loginService.login(
+      body,
+      readRequestHeader(request, "authorization"),
+    );
   }
 
   @Post("refresh")

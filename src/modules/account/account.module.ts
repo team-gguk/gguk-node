@@ -6,11 +6,13 @@ import { DatabaseModule } from "../../infrastructures/db/database.module";
 import { SocialModule } from "../../infrastructures/social/social.module";
 import { AccountController } from "./account.controller";
 import { AuthController } from "./auth.controller";
+import { LoginRepository } from "./login.repository";
+import { LoginService } from "./login.service";
 import { SessionModule } from "./session.module";
 
 @Module({
   imports: [AuthModule, DatabaseModule, SessionModule, SocialModule],
   controllers: [AuthController, AccountController],
-  providers: [AuthUidGuard, CurrentUserGuard],
+  providers: [AuthUidGuard, CurrentUserGuard, LoginRepository, LoginService],
 })
 export class AccountModule {}
