@@ -7,6 +7,7 @@ import { pinComments } from "../pin/pin-comment.schema";
 import { places } from "../place/place.schema";
 import { roomMembers } from "../room/room-member.schema";
 import { users } from "../user/user.schema";
+import { resolveTaskUserId } from "../user/user.transaction";
 import {
   type NotificationPayload,
   type NotificationType,
@@ -35,19 +36,23 @@ export type RecordNotificationInput = {
 @Injectable()
 export class NotificationRepository extends BaseRepository {
   async record(input: RecordNotificationInput): Promise<{ id: string } | null> {
-    const [row] = await this.db
-      .insert(notifications)
-      .values(input)
-      .onConflictDoNothing({
-        target: [notifications.recipientId, notifications.key],
-        where: and(
-          isNotNull(notifications.key),
-          isNull(notifications.deletedAt),
-        ),
-      })
-      .returning({ id: notifications.id });
+    return this.db.transaction(async (tx) => {
+      const recipientId = await resolveTaskUserId(tx, input.recipientId);
+      if (!recipientId) return null;
+      const [row] = await tx
+        .insert(notifications)
+        .values({ ...input, recipientId })
+        .onConflictDoNothing({
+          target: [notifications.recipientId, notifications.key],
+          where: and(
+            isNotNull(notifications.key),
+            isNull(notifications.deletedAt),
+          ),
+        })
+        .returning({ id: notifications.id });
 
-    return row ?? null;
+      return row ?? null;
+    });
   }
 
   async findTopCommentedPlacePerUser(): Promise<TopCommentedPlace[]> {

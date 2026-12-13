@@ -15,8 +15,9 @@ import { BaseRepository } from "../../infrastructures/db/base.repository";
 import { pins } from "../pin/pin.schema";
 import { pinComments } from "../pin/pin-comment.schema";
 import { users } from "../user/user.schema";
+import { lockActiveUser } from "../user/user.transaction";
 import { rooms } from "./room.schema";
-import { lockActiveRoom, lockActiveUser } from "./room.transaction";
+import { lockActiveRoom } from "./room.transaction";
 import type {
   CreateSharedRoomInput,
   MemberWithRoomRow,
@@ -320,12 +321,19 @@ export class RoomRepository extends BaseRepository {
 
   async updateActiveById(
     roomId: string,
+    ownerId: string,
     patch: UpdateRoomInput,
   ): Promise<RoomRow | undefined> {
     const [room] = await this.db
       .update(rooms)
       .set(patch)
-      .where(and(eq(rooms.id, roomId), isNull(rooms.deletedAt)))
+      .where(
+        and(
+          eq(rooms.id, roomId),
+          eq(rooms.ownerId, ownerId),
+          isNull(rooms.deletedAt),
+        ),
+      )
       .returning(ROOM_COLUMNS);
     return room;
   }

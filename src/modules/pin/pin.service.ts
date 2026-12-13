@@ -224,17 +224,12 @@ export class PinService {
     }
 
     try {
-      await this.pinRepository.insertMany(
-        targetRoomIds.map((roomId) => ({
-          roomId,
-          placeId: pin.placeId,
-          sourceId: pin.sourceId,
-          createdBy: userId,
-          // 같은 게시물에서 온 복제본이라 이미지도 물려준다. GCS 객체는 그대로
-          // 두고 URL 배열만 복사하므로 저장 비용은 늘지 않는다.
-          images: pin.images,
-        })),
+      const copied = await this.pinRepository.duplicateToRooms(
+        userId,
+        pin,
+        targetRoomIds,
       );
+      if (!copied) throw this.notRoomMember();
     } catch (error) {
       // 동시 요청이 활성 유니크(room_id, place_id)에 막히는 경우도 같은 계약으로 변환
       if (isUniqueViolation(error)) {
@@ -254,7 +249,9 @@ export class PinService {
    */
   async recordAccess(userId: string, pinId: string): Promise<void> {
     await this.findActivePinForUser(pinId, userId);
-    await this.pinRepository.insertAccess(pinId, userId);
+    if (!(await this.pinRepository.insertAccess(pinId, userId))) {
+      throw this.pinNotFound();
+    }
   }
 
   /**

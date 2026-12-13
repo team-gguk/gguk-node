@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { DatabaseService } from "../../infrastructures/db/database.service";
 import { pins } from "../pin/pin.schema";
+import { lockMemberPin } from "../pin/pin.transaction";
 import { pinComments } from "../pin/pin-comment.schema";
 import { rooms } from "../room/room.schema";
 import { roomMembers } from "../room/room-member.schema";
@@ -79,16 +80,7 @@ export class CommentRepository {
     author: { nickname: string; avatar: UserAvatar | null },
   ) {
     return await this.db.transaction(async (tx) => {
-      // 핀이 활성 상태인지 row lock(FOR SHARE)으로 확인하여 동시 삭제와의 경합을 직렬화한다.
-      const [pin] = await tx
-        .select({ id: pins.id })
-        .from(pins)
-        .where(and(eq(pins.id, pinId), isNull(pins.deletedAt)))
-        .for("share");
-
-      if (!pin) {
-        return undefined;
-      }
+      if (!(await lockMemberPin(tx, createdBy, pinId))) return undefined;
 
       const [comment] = await tx
         .insert(pinComments)
@@ -125,11 +117,17 @@ export class CommentRepository {
     return comment;
   }
 
-  async softDelete(commentId: string): Promise<boolean> {
+  async softDelete(commentId: string, userId: string): Promise<boolean> {
     const [deleted] = await this.db
       .update(pinComments)
       .set({ deletedAt: new Date() })
-      .where(and(eq(pinComments.id, commentId), isNull(pinComments.deletedAt)))
+      .where(
+        and(
+          eq(pinComments.id, commentId),
+          eq(pinComments.createdBy, userId),
+          isNull(pinComments.deletedAt),
+        ),
+      )
       .returning({ id: pinComments.id });
 
     return deleted !== undefined;

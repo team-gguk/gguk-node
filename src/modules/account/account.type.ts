@@ -1,4 +1,4 @@
-import type { DatabaseService } from "../../infrastructures/db/database.service";
+export type { DatabaseTransaction as SessionTransaction } from "../../infrastructures/db/database.service";
 
 export type TokenPair = {
   accessToken: string;
@@ -9,7 +9,3 @@ export type TokenPair = {
 
 export type LoginGuest = { uid: string; sid: string };
 export type SessionSource = "legacy" | "new" | { sid: string };
-
-export type SessionTransaction = Parameters<
-  Parameters<DatabaseService["db"]["transaction"]>[0]
->[0];

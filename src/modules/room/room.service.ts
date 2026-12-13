@@ -122,7 +122,7 @@ export class RoomService {
     this.assertOwner(room, userId);
     this.assertNotPersonal(room);
 
-    const updated = await this.roomRepository.updateActiveById(roomId, {
+    const updated = await this.roomRepository.updateActiveById(roomId, userId, {
       ...(input.name !== undefined && { name: input.name }),
       ...(input.description !== undefined && {
         description: input.description,
@@ -130,7 +130,9 @@ export class RoomService {
       ...(input.color !== undefined && { color: input.color }),
     });
     if (!updated) {
-      throw new Error("방 수정에 실패했습니다.");
+      // 조회 직후 방장이 바뀌었거나 방이 닫힌 경우를 구분한다.
+      this.assertOwner(await this.findActiveRoom(roomId), userId);
+      throw this.roomNotFound();
     }
     return updated;
   }

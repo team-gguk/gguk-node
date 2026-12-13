@@ -4,9 +4,10 @@ import { AppException } from "../../common/exceptions/app.exception";
 import { DatabaseService } from "../../infrastructures/db/database.service";
 import { pins } from "../pin/pin.schema";
 import { rooms } from "../room/room.schema";
-import { lockActiveRoom, lockActiveUser } from "../room/room.transaction";
+import { lockActiveRoom } from "../room/room.transaction";
 import { roomMembers } from "../room/room-member.schema";
 import { type UserAvatar, users } from "../user/user.schema";
+import { lockActiveUser } from "../user/user.transaction";
 import { invitations } from "./invitation.schema";
 import { generateInvitationCode } from "./invitation.util";
 

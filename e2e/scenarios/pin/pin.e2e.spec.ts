@@ -5,6 +5,8 @@ import { Test } from "@nestjs/testing";
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { AppModule } from "../../../src/app.module";
 import { DatabaseService } from "../../../src/infrastructures/db/database.service";
+import { CommentRepository } from "../../../src/modules/comment/comment.repository";
+import { PinRepository } from "../../../src/modules/pin/pin.repository";
 import { pins } from "../../../src/modules/pin/pin.schema";
 import { pinAccesses } from "../../../src/modules/pin/pin-access.schema";
 import { pinComments } from "../../../src/modules/pin/pin-comment.schema";
@@ -169,6 +171,41 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app.close();
+});
+
+describe("계정 변경 중 핀 쓰기", () => {
+  it("멤버십 조회 후 종료된 프로필로는 복제·코멘트·조회 기록이 남지 않는다", async () => {
+    const [writer] = await db
+      .insert(users)
+      .values({ authUid: randomUUID(), nickname: "작성자" })
+      .returning();
+    await db
+      .insert(roomMembers)
+      .values(
+        [roomAId, roomBId].map((roomId) => ({ roomId, userId: writer.id })),
+      );
+    const repository = app.get(PinRepository);
+    const source = await repository.findActiveByIdForUser(
+      firstPinId,
+      writer.id,
+    );
+    if (!source?.isMember) throw new Error("활성 멤버가 필요합니다.");
+
+    await db
+      .update(users)
+      .set({ deletedAt: new Date() })
+      .where(eq(users.id, writer.id));
+    const rejected = { errorCode: "USER_NOT_REGISTERED" };
+    await expect(
+      repository.duplicateToRooms(writer.id, source, [roomBId]),
+    ).rejects.toMatchObject(rejected);
+    await expect(
+      repository.insertAccess(firstPinId, writer.id),
+    ).rejects.toMatchObject(rejected);
+    await expect(
+      app.get(CommentRepository).create(firstPinId, writer.id, "한 줄", writer),
+    ).rejects.toMatchObject(rejected);
+  });
 });
 
 describe("핀 목록 조회", () => {
