@@ -1,5 +1,14 @@
 import { HttpStatus, Injectable } from "@nestjs/common";
-import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  sql,
+} from "drizzle-orm";
 import { AppException } from "../../common/exceptions/app.exception";
 import type { PinExtractionTask } from "../../common/tasks/pin-extraction-task.dto";
 import {
@@ -7,6 +16,7 @@ import {
   type DatabaseTransaction,
 } from "../../infrastructures/db/database.service";
 import { pins } from "../pin/pin.schema";
+import { rooms } from "../room/room.schema";
 import { lockMemberRooms } from "../room/room.transaction";
 import { placeSources } from "../source/place-source.schema";
 import { sources } from "../source/source.schema";
@@ -51,9 +61,45 @@ export class PlaceResultRepository {
     if (!source) return;
     const createdBy = await resolveTaskUserId(tx, task.createdBy);
     if (!createdBy) return;
-    const roomIds = await lockMemberRooms(tx, createdBy, task.roomIds);
+    const targets =
+      createdBy === task.createdBy
+        ? task.roomIds
+        : await this.remapPersonalRoom(tx, task, createdBy);
+    const roomIds = await lockMemberRooms(tx, createdBy, targets);
     if (roomIds.length === 0) return;
     return { ...task, createdBy, roomIds };
+  }
+
+  /** 이관으로 닫힌 게스트 개인방만 바꾼다. 공동방은 기존 ID로 현재 멤버십을 확인한다. */
+  private async remapPersonalRoom(
+    tx: DatabaseTransaction,
+    task: PinExtractionTask,
+    memberId: string,
+  ) {
+    const [previous] = await tx
+      .select({ id: rooms.id })
+      .from(rooms)
+      .where(
+        and(
+          eq(rooms.ownerId, task.createdBy),
+          eq(rooms.type, "personal"),
+          isNotNull(rooms.deletedAt),
+          inArray(rooms.id, task.roomIds),
+        ),
+      );
+    if (!previous) return task.roomIds;
+    const [current] = await tx
+      .select({ id: rooms.id })
+      .from(rooms)
+      .where(
+        and(
+          eq(rooms.ownerId, memberId),
+          eq(rooms.type, "personal"),
+          isNull(rooms.deletedAt),
+        ),
+      );
+    if (!current) return task.roomIds;
+    return task.roomIds.map((id) => (id === previous.id ? current.id : id));
   }
 
   async save(

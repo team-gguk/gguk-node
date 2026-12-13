@@ -7,16 +7,15 @@ import type { VerifiedIdentity } from "../../infrastructures/social/social.type"
 import { lockAccount } from "./account.transaction";
 import type { LoginGuest, SessionTransaction, TokenPair } from "./account.type";
 import { authSessions, legacySessionId } from "./auth-session.schema";
+import { migrateGuestData } from "./guest-migration";
 import { userIdentities } from "./user-identity.schema";
+
+class IdentityOwnerChanged extends Error {}
 
 @Injectable()
 export class LoginRepository extends BaseRepository {
   async ensureGuest(guest: LoginGuest, tx?: SessionTransaction): Promise<void> {
     const db = tx ?? this.db;
-    if (tx) {
-      // 같은 게스트가 여러 기기에서 동시에 첫 연결을 요청해도 한 번만 승격한다.
-      await lockAccount(tx, guest.uid);
-    }
     const linked = db
       .select({ id: userIdentities.id })
       .from(userIdentities)
@@ -48,16 +47,50 @@ export class LoginRepository extends BaseRepository {
     guest: LoginGuest | undefined,
     issue: (authUid: string, tx: SessionTransaction) => Promise<TokenPair>,
   ): Promise<TokenPair> {
-    return this.db.transaction(async (tx) => {
-      // 외부 검증 중 로그아웃하거나 다른 기기에서 승격했을 수 있어 잠근 뒤 다시 확인한다.
-      if (guest) await this.ensureGuest(guest, tx);
-      const authUid = await this.resolveOwner(
-        tx,
-        identity,
-        guest?.uid ?? randomUUID(),
+    const attempt = () =>
+      this.db.transaction(async (tx) => {
+        const owner =
+          guest && (await this.lockLoginAccounts(tx, guest, identity));
+        const authUid = await this.resolveOwner(
+          tx,
+          identity,
+          guest?.uid ?? randomUUID(),
+        );
+        if (guest && authUid !== guest.uid) {
+          // 다른 요청이 먼저 연결했다면 새 소유자의 lock을 잡고 다시 시작한다.
+          if (authUid !== owner) throw new IdentityOwnerChanged();
+          await migrateGuestData(tx, guest, authUid);
+        }
+        return issue(authUid, tx);
+      });
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof IdentityOwnerChanged)) throw error;
+      // 소셜 검증(특히 Apple의 일회용 코드 교환)은 반복하지 않는다.
+      return attempt();
+    }
+  }
+
+  private async lockLoginAccounts(
+    tx: SessionTransaction,
+    guest: LoginGuest,
+    identity: VerifiedIdentity,
+  ) {
+    const [owner] = await tx
+      .select({ authUid: userIdentities.authUid })
+      .from(userIdentities)
+      .where(
+        and(
+          eq(userIdentities.provider, identity.provider),
+          eq(userIdentities.providerSub, identity.sub),
+        ),
       );
-      return issue(authUid, tx);
-    });
+    // 연결 해제·탈퇴와 마찬가지로 identity row보다 계정 lock을 먼저 획득한다.
+    const uids = owner ? [guest.uid, owner.authUid].sort() : [guest.uid];
+    for (const uid of uids) await lockAccount(tx, uid);
+    await this.ensureGuest(guest, tx);
+    return owner?.authUid;
   }
 
   private async resolveOwner(

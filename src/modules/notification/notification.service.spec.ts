@@ -1,4 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
+import type { RecordNotificationInput } from "./notification.repository";
 import { NotificationService } from "./notification.service";
 
 const input = {
@@ -11,9 +12,10 @@ const input = {
 
 function makeService(repository: Record<string, unknown> = {}) {
   const repo = {
-    record: mock(
-      (): Promise<{ id: string } | null> => Promise.resolve({ id: "n1" }),
-    ),
+    record: mock(async (notice: RecordNotificationInput) => ({
+      ...notice,
+      id: "n1",
+    })),
     findPushTokens: mock(() => Promise.resolve(["token-1", "token-2"])),
     ...repository,
   };
@@ -49,6 +51,26 @@ describe("NotificationService.recordAndNotify", () => {
     await service.recordAndNotify({ ...input, key: "dup" });
 
     expect(sendToTokens).not.toHaveBeenCalled();
+  });
+
+  it("이관 직전에 생성된 알림은 저장된 회원과 회원 핀으로 보낸다", async () => {
+    const payload = { placeId: "place", pinId: "member-pin" };
+    const { service, findPushTokens, sendToTokens } = makeService({
+      record: mock(async () => ({ id: "n1", recipientId: "member", payload })),
+    });
+    await service.recordAndNotify({
+      ...input,
+      type: "PIN_DUPLICATED",
+      recipientId: "guest",
+      payload: { ...payload, pinId: "guest-pin" },
+    });
+    expect(findPushTokens).toHaveBeenCalledWith("member");
+    expect(sendToTokens).toHaveBeenCalledWith(
+      ["token-1", "token-2"],
+      expect.objectContaining({
+        data: { type: "PIN_DUPLICATED", ...payload },
+      }),
+    );
   });
 
   it("inbox: false면 기록하지 않고 발송만 한다 (FR-019 대표 알림)", async () => {

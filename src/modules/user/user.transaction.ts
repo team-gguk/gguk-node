@@ -6,7 +6,11 @@ import { users } from "./user.schema";
 
 async function lockUser(tx: DatabaseTransaction, userId: string) {
   const [user] = await tx
-    .select({ id: users.id, deletedAt: users.deletedAt })
+    .select({
+      id: users.id,
+      deletedAt: users.deletedAt,
+      mergedIntoId: users.mergedIntoId,
+    })
     .from(users)
     .where(eq(users.id, userId))
     .for("share");
@@ -25,11 +29,14 @@ export async function lockActiveUser(tx: DatabaseTransaction, userId: string) {
   }
 }
 
-/** 응답 후에 실행되는 작업은 대상 계정이 탈퇴했으면 저장을 생략한다. */
+/** 대기 중인 작업만 명시적인 이관 대상을 따라간다. 탈퇴 후 같은 UID로 재가입한 사용자는 이어받지 않는다. */
 export async function resolveTaskUserId(
   tx: DatabaseTransaction,
   userId: string,
 ) {
   const user = await lockUser(tx, userId);
-  return user && !user.deletedAt ? user.id : undefined;
+  if (!user?.deletedAt) return user?.id;
+  if (!user.mergedIntoId) return;
+  const member = await lockUser(tx, user.mergedIntoId);
+  return member && !member.deletedAt ? member.id : undefined;
 }

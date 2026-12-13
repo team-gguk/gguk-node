@@ -1,10 +1,12 @@
 import { Injectable } from "@nestjs/common";
 import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
+import type { DatabaseTransaction } from "../../infrastructures/db/database.service";
 import { authSessions } from "../account/auth-session.schema";
 import { pins } from "../pin/pin.schema";
 import { pinComments } from "../pin/pin-comment.schema";
 import { places } from "../place/place.schema";
+import { rooms } from "../room/room.schema";
 import { roomMembers } from "../room/room-member.schema";
 import { users } from "../user/user.schema";
 import { resolveTaskUserId } from "../user/user.transaction";
@@ -35,13 +37,24 @@ export type RecordNotificationInput = {
 
 @Injectable()
 export class NotificationRepository extends BaseRepository {
-  async record(input: RecordNotificationInput): Promise<{ id: string } | null> {
+  async record(input: RecordNotificationInput) {
     return this.db.transaction(async (tx) => {
       const recipientId = await resolveTaskUserId(tx, input.recipientId);
       if (!recipientId) return null;
+      const payload =
+        input.payload &&
+        "pinId" in input.payload &&
+        recipientId !== input.recipientId
+          ? await this.remapPin(
+              tx,
+              input.payload,
+              input.recipientId,
+              recipientId,
+            )
+          : input.payload;
       const [row] = await tx
         .insert(notifications)
-        .values({ ...input, recipientId })
+        .values({ ...input, recipientId, payload })
         .onConflictDoNothing({
           target: [notifications.recipientId, notifications.key],
           where: and(
@@ -49,10 +62,52 @@ export class NotificationRepository extends BaseRepository {
             isNull(notifications.deletedAt),
           ),
         })
-        .returning({ id: notifications.id });
+        .returning({
+          id: notifications.id,
+          recipientId: notifications.recipientId,
+          payload: notifications.payload,
+        });
 
       return row ?? null;
     });
+  }
+
+  /** 핀 저장과 알림 기록 사이에 개인방 중복 핀이 합쳐졌으면 회원 핀으로 연결한다. */
+  private async remapPin(
+    tx: DatabaseTransaction,
+    payload: { pinId: string; placeId: string },
+    guestId: string,
+    memberId: string,
+  ) {
+    const [previous] = await tx
+      .select({ id: pins.id })
+      .from(pins)
+      .innerJoin(rooms, eq(rooms.id, pins.roomId))
+      .where(
+        and(
+          eq(pins.id, payload.pinId),
+          eq(pins.placeId, payload.placeId),
+          isNotNull(pins.deletedAt),
+          eq(rooms.ownerId, guestId),
+          eq(rooms.type, "personal"),
+          isNotNull(rooms.deletedAt),
+        ),
+      );
+    if (!previous) return payload;
+    const [current] = await tx
+      .select({ pinId: pins.id, placeId: pins.placeId })
+      .from(pins)
+      .innerJoin(rooms, eq(rooms.id, pins.roomId))
+      .where(
+        and(
+          eq(rooms.ownerId, memberId),
+          eq(rooms.type, "personal"),
+          isNull(rooms.deletedAt),
+          eq(pins.placeId, payload.placeId),
+          isNull(pins.deletedAt),
+        ),
+      );
+    return current ?? payload;
   }
 
   async findTopCommentedPlacePerUser(): Promise<TopCommentedPlace[]> {

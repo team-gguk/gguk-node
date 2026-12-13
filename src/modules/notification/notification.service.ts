@@ -23,17 +23,21 @@ export class NotificationService {
   ): Promise<void> {
     let errorCode = "NOTIFICATION_RECORD_FAILED";
     try {
-      if (inbox && !(await this.notificationRepository.record(input))) return;
+      // 기록 전에 계정 이관이 끝났으면 실제 저장된 수신자와 핀 ID로 푸시한다.
+      const delivery = inbox
+        ? await this.notificationRepository.record(input)
+        : input;
+      if (!delivery) return;
 
       errorCode = "NOTIFICATION_PUSH_FAILED";
       const tokens = await this.notificationRepository.findPushTokens(
-        input.recipientId,
+        delivery.recipientId,
       );
       await this.messagingService.sendToTokens(tokens, {
         title: input.targetName,
         body: input.typeLabel,
         imageUrl: input.thumbnailUrl,
-        data: { type: input.type, ...input.payload },
+        data: { type: input.type, ...delivery.payload },
       });
     } catch (error) {
       this.reporter.report(error as Error, { errorCode });
