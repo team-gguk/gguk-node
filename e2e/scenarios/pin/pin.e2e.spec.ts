@@ -174,21 +174,47 @@ afterAll(async () => {
 });
 
 describe("계정 변경 중 핀 쓰기", () => {
-  it("멤버십 조회 후 종료된 프로필로는 복제·코멘트·조회 기록이 남지 않는다", async () => {
+  it("멤버십 조회 후 종료된 프로필의 복제·코멘트 작성 및 삭제·조회 기록을 차단한다", async () => {
     const [writer] = await db
       .insert(users)
       .values({ authUid: randomUUID(), nickname: "작성자" })
       .returning();
-    await db
-      .insert(roomMembers)
+    const [original, destination] = await db
+      .insert(rooms)
       .values(
-        [roomAId, roomBId].map((roomId) => ({ roomId, userId: writer.id })),
-      );
-    const repository = app.get(PinRepository);
-    const source = await repository.findActiveByIdForUser(
-      firstPinId,
-      writer.id,
+        ["공동방", "복제할 방"].map((name) => ({
+          ownerId: writer.id,
+          type: "shared" as const,
+          name,
+          color: "gray",
+        })),
+      )
+      .returning();
+    await db.insert(roomMembers).values(
+      [original, destination].map((room) => ({
+        roomId: room.id,
+        userId: writer.id,
+      })),
     );
+    const [pin] = await db
+      .insert(pins)
+      .values({
+        roomId: original.id,
+        placeId: placeIds[0],
+        createdBy: writer.id,
+      })
+      .returning();
+    const [comment] = await db
+      .insert(pinComments)
+      .values({
+        pinId: pin.id,
+        createdBy: writer.id,
+        content: "남겨 둔 기록",
+      })
+      .returning();
+    const comments = app.get(CommentRepository);
+    const repository = app.get(PinRepository);
+    const source = await repository.findActiveByIdForUser(pin.id, writer.id);
     if (!source?.isMember) throw new Error("활성 멤버가 필요합니다.");
 
     await db
@@ -197,14 +223,23 @@ describe("계정 변경 중 핀 쓰기", () => {
       .where(eq(users.id, writer.id));
     const rejected = { errorCode: "USER_NOT_REGISTERED" };
     await expect(
-      repository.duplicateToRooms(writer.id, source, [roomBId]),
+      repository.duplicateToRooms(writer.id, source, [destination.id]),
     ).rejects.toMatchObject(rejected);
     await expect(
-      repository.insertAccess(firstPinId, writer.id),
+      repository.insertAccess(pin.id, writer.id),
     ).rejects.toMatchObject(rejected);
     await expect(
-      app.get(CommentRepository).create(firstPinId, writer.id, "한 줄", writer),
+      comments.create(pin.id, writer.id, "한 줄", writer),
     ).rejects.toMatchObject(rejected);
+    await expect(
+      comments.softDelete(pin.id, comment.id, writer.id),
+    ).rejects.toMatchObject(rejected);
+    expect(
+      await db.$count(
+        pinComments,
+        and(eq(pinComments.id, comment.id), isNull(pinComments.deletedAt)),
+      ),
+    ).toBe(1);
   });
 });
 

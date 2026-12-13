@@ -117,19 +117,27 @@ export class CommentRepository {
     return comment;
   }
 
-  async softDelete(commentId: string, userId: string): Promise<boolean> {
-    const [deleted] = await this.db
-      .update(pinComments)
-      .set({ deletedAt: new Date() })
-      .where(
-        and(
-          eq(pinComments.id, commentId),
-          eq(pinComments.createdBy, userId),
-          isNull(pinComments.deletedAt),
-        ),
-      )
-      .returning({ id: pinComments.id });
+  async softDelete(
+    pinId: string,
+    commentId: string,
+    userId: string,
+  ): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      if (!(await lockMemberPin(tx, userId, pinId))) return false;
+      const [deleted] = await tx
+        .update(pinComments)
+        .set({ deletedAt: new Date() })
+        .where(
+          and(
+            eq(pinComments.id, commentId),
+            eq(pinComments.pinId, pinId),
+            eq(pinComments.createdBy, userId),
+            isNull(pinComments.deletedAt),
+          ),
+        )
+        .returning({ id: pinComments.id });
 
-    return deleted !== undefined;
+      return deleted !== undefined;
+    });
   }
 }
