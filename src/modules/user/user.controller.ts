@@ -94,12 +94,18 @@ export class UserController {
   @ApiBody({ schema: updatePushTokenRequestApiSchema })
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   async updatePushToken(
+    @CurrentUser() user: RequestUser,
     @AuthUid() authUid: string,
     @SessionId() sessionId: string | null,
     @Body(new ValibotPipe(updatePushTokenRequestSchema))
     body: UpdatePushTokenRequest,
   ): Promise<{ ok: true }> {
-    await this.userService.updatePushToken(authUid, sessionId, body.token);
+    await this.userService.updatePushToken(
+      sessionId === null
+        ? { authUid, legacyUserId: user.id }
+        : { authUid, sid: sessionId },
+      body.token,
+    );
     return { ok: true };
   }
 }

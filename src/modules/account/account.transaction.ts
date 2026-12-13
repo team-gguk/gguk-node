@@ -1,8 +1,8 @@
-import { and, eq, gt, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { invalidToken } from "../../infrastructures/auth/token-verifier";
 import type { DatabaseService } from "../../infrastructures/db/database.service";
 import type { SessionTransaction } from "./account.type";
-import { authSessions } from "./auth-session.schema";
+import { activeSession, authSessions } from "./auth-session.schema";
 
 /** 프로필 등록과 계정 변경을 같은 authUid 단위로 직렬화한다. */
 export function lockAccount(tx: SessionTransaction, authUid: string) {
@@ -20,13 +20,7 @@ export async function ensureActiveSession(
   const [session] = await db
     .select({ id: authSessions.id })
     .from(authSessions)
-    .where(
-      and(
-        eq(authSessions.id, sid),
-        eq(authSessions.authUid, authUid),
-        gt(authSessions.expiresAt, sql`now()`),
-      ),
-    )
+    .where(activeSession(authUid, sid))
     .for("share");
   if (!session) throw invalidToken();
 }

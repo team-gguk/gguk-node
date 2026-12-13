@@ -200,6 +200,58 @@ describe("토큰 갱신", () => {
 describe("세션과 푸시 토큰", () => {
   const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
+  it("프로필 등록 전과 종료된 세션을 구분하고, 다른 기기는 계속 사용할 수 있다", async () => {
+    const a = await issue();
+    const b = await issue(a.authUid);
+    const me = (token: string) =>
+      fetch(`${baseUrl}/api/v1/users/me`, { headers: bearer(token) });
+    const unregistered = await me(a.pair.accessToken);
+    expect(unregistered.status).toBe(401);
+    expect(await unregistered.json()).toMatchObject({
+      errorCode: "USER_NOT_REGISTERED",
+    });
+    const [previous] = await db
+      .insert(users)
+      .values({ authUid: a.authUid, nickname: "이전" })
+      .returning();
+    expect((await me(a.pair.accessToken)).status).toBe(200);
+    await service.revoke(a.sid);
+    const ended = await me(a.pair.accessToken);
+    expect(ended.status).toBe(401);
+    expect(await ended.json()).toMatchObject({ errorCode: "UNAUTHORIZED" });
+    expect((await me(b.pair.accessToken)).status).toBe(200);
+
+    await service.revoke(b.sid);
+    await db
+      .update(users)
+      .set({ deletedAt: new Date() })
+      .where(eq(users.id, previous.id));
+    await db.insert(users).values({ authUid: a.authUid, nickname: "재가입" });
+    const next = await issue(a.authUid);
+    expect((await me(a.pair.accessToken)).status).toBe(401);
+    expect((await me(b.pair.accessToken)).status).toBe(401);
+    expect((await me(next.pair.accessToken)).status).toBe(200);
+  });
+
+  it("구버전 푸시 등록 중 같은 UID로 재가입해도 이전 프로필의 세션을 다시 만들지 않는다", async () => {
+    const authUid = randomUUID();
+    const [old] = await db
+      .insert(users)
+      .values({
+        authUid,
+        nickname: "이전",
+        deletedAt: new Date(),
+      })
+      .returning();
+    await db.insert(users).values({ authUid, nickname: "현재" });
+    await expect(
+      app
+        .get(UserRepository)
+        .updatePushToken({ authUid, legacyUserId: old.id }, randomUUID()),
+    ).rejects.toMatchObject({ errorCode: "UNAUTHORIZED" });
+    expect(await find(legacySessionId(authUid))).toHaveLength(0);
+  });
+
   it("기기마다 토큰을 하나씩 두고, 세션을 폐기하면 그 기기의 토큰만 지운다", async () => {
     const a = await issue();
     const b = await issue(a.authUid);
@@ -252,7 +304,7 @@ describe("세션과 푸시 토큰", () => {
     await expect(
       app
         .get(UserRepository)
-        .updatePushToken(before.authUid, before.sid, token),
+        .updatePushToken({ authUid: before.authUid, sid: before.sid }, token),
     ).rejects.toMatchObject({ errorCode: "UNAUTHORIZED" });
     expect(await tokenOf(after.sid)).toBe(token);
   });

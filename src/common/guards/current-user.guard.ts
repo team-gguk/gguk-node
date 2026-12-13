@@ -5,8 +5,15 @@ import {
   Injectable,
 } from "@nestjs/common";
 import { and, eq, isNull } from "drizzle-orm";
-import { TokenVerifier } from "../../infrastructures/auth/token-verifier";
+import {
+  invalidToken,
+  TokenVerifier,
+} from "../../infrastructures/auth/token-verifier";
 import { DatabaseService } from "../../infrastructures/db/database.service";
+import {
+  activeSession,
+  authSessions,
+} from "../../modules/account/auth-session.schema";
 import { type UserAvatar, users } from "../../modules/user/user.schema";
 import { RequestContext } from "../context/request-context";
 import { AppException } from "../exceptions/app.exception";
@@ -21,6 +28,12 @@ export type RequestUser = {
 
 export type RequestWithUser = RequestWithAuthUid & {
   user?: RequestUser;
+};
+
+const profile = {
+  id: users.id,
+  nickname: users.nickname,
+  avatar: users.avatar,
 };
 
 /**
@@ -42,15 +55,7 @@ export class CurrentUserGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<RequestWithUser>();
     const { uid, sid } = await authenticate(request, this.tokenVerifier);
 
-    const [user] = await this.databaseService.db
-      .select({
-        id: users.id,
-        nickname: users.nickname,
-        avatar: users.avatar,
-      })
-      .from(users)
-      .where(and(eq(users.authUid, uid), isNull(users.deletedAt)))
-      .limit(1);
+    const user = await this.findUser(uid, sid);
 
     if (!user) {
       throw new AppException(
@@ -68,5 +73,30 @@ export class CurrentUserGuard implements CanActivate {
     RequestContext.setUserId(user.id);
     RequestContext.setAuthUid(uid);
     return true;
+  }
+
+  private async findUser(uid: string, sid?: string) {
+    const db = this.databaseService.db;
+    if (sid === undefined) {
+      // 구버전 앱의 Firebase 토큰에는 꾹 세션이 없다.
+      const [user] = await db
+        .select(profile)
+        .from(users)
+        .where(and(eq(users.authUid, uid), isNull(users.deletedAt)))
+        .limit(1);
+      return user;
+    }
+    // 세션과 프로필을 한 번에 조회한다. LEFT JOIN으로 폐기된 세션과 등록 전 상태를 구분한다.
+    const [session] = await db
+      .select({ user: profile })
+      .from(authSessions)
+      .leftJoin(
+        users,
+        and(eq(users.authUid, authSessions.authUid), isNull(users.deletedAt)),
+      )
+      .where(activeSession(uid, sid))
+      .limit(1);
+    if (!session) throw invalidToken();
+    return session.user;
   }
 }

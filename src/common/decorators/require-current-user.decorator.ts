@@ -29,7 +29,7 @@ export const RequireCurrentUser = () =>
     ApiResponse({
       status: 401,
       description:
-        "인증 실패 (UNAUTHORIZED / TOKEN_EXPIRED) 또는 미등록 유저 (USER_NOT_REGISTERED)",
+        "인증 실패 또는 종료된 꾹 세션 (UNAUTHORIZED / TOKEN_EXPIRED), 프로필 등록 전 (USER_NOT_REGISTERED)",
       schema: unauthorizedErrorApiSchema,
     }),
   );
