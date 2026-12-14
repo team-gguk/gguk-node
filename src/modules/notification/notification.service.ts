@@ -37,7 +37,6 @@ export class NotificationService {
             ),
             payload: input.payload,
           };
-      if (tokens.length === 0) return;
       await this.messagingService.sendToTokens(tokens, {
         title: input.targetName,
         body: input.typeLabel,
