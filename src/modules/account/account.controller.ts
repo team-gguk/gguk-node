@@ -25,15 +25,11 @@ import {
 } from "./account.dto";
 
 import { IdentityService } from "./identity.service";
-import { WithdrawalService } from "./withdrawal.service";
 
 @ApiTags("user")
 @Controller("api/v1/users/me")
 export class AccountController {
-  constructor(
-    private readonly identities: IdentityService,
-    private readonly withdrawal: WithdrawalService,
-  ) {}
+  constructor(private readonly identities: IdentityService) {}
 
   @Post("identities")
   // RequireCurrentUser의 401 문서를 덮어써야 하므로 그 위에 둔다.
@@ -174,6 +170,6 @@ export class AccountController {
     schema: errorApiSchema("PROVIDER_UNAVAILABLE"),
   })
   withdraw(@AuthUid() authUid: string, @SessionId() sid: string | null) {
-    return this.withdrawal.withdraw(authUid, sid);
+    return this.identities.withdraw(authUid, sid);
   }
 }
