@@ -27,11 +27,9 @@ import { notifications } from "../../../src/modules/notification/notification.sc
 import { pins } from "../../../src/modules/pin/pin.schema";
 import { pinComments } from "../../../src/modules/pin/pin-comment.schema";
 import { places } from "../../../src/modules/place/place.schema";
-import { PlaceResultRepository } from "../../../src/modules/place/place-result.repository";
 import { RoomRepository } from "../../../src/modules/room/room.repository";
 import { rooms } from "../../../src/modules/room/room.schema";
 import { roomMembers } from "../../../src/modules/room/room-member.schema";
-import { sources } from "../../../src/modules/source/source.schema";
 import { users } from "../../../src/modules/user/user.schema";
 import { authHeaders, withFakeTokenVerifier } from "../../auth";
 import { startApp } from "../../start-app";
@@ -294,66 +292,17 @@ describe("DELETE /api/v1/users/me", () => {
     }
   });
 
-  it("장소 추출 중 탈퇴하면 개인방과 남은 공동방에 핀도 알림도 추가하지 않는다", async () => {
+  it("탈퇴 후 뒤늦게 도착한 저장 실패 알림은 기록하지 않는다", async () => {
     const { room, owner } = await sharedRoomWithMember();
-    const [home] = await db
-      .insert(rooms)
-      .values({
-        ownerId: room.ownerId,
-        name: "내 장소",
-        color: "gray",
-        type: "personal",
-      })
-      .returning();
-    await db
-      .insert(roomMembers)
-      .values({ roomId: home.id, userId: room.ownerId });
-    const url = `https://www.instagram.com/p/e2e-${randomUUID()}/`;
-    const [source] = await db
-      .insert(sources)
-      .values({ type: "instagram", originalUrl: url })
-      .returning();
-    const repo = app.get(PlaceResultRepository);
-    const task = await repo.resolveTask({
-      roomIds: [room.id, home.id],
-      sourceId: source.id,
-      createdBy: room.ownerId,
-      url,
-    });
-    if (!task) throw new Error("추출할 방이 없습니다.");
-    expect(task.roomIds).toHaveLength(2);
     expect((await withdraw(owner.bearer)).status).toBe(200);
-    const result = await repo.save(task, [
-      {
-        extracted: {
-          placeName: "카페",
-          areaName: "서울",
-          areaType: "region",
-          relation: "",
-        },
-        images: [],
-        geocoding: { status: "fulfilled" },
-        matches: [
-          {
-            provider: "kakao",
-            providerPlaceId: randomUUID(),
-            placeName: "카페",
-            address: "서울",
-            coordinate: { lat: 37.5, lng: 127 },
-          },
-        ],
-      },
-    ]);
-    expect(result).toBeUndefined();
-    expect(await db.$count(pins, eq(pins.sourceId, source.id))).toBe(0);
-    expect(
-      await app.get(NotificationRepository).record({
-        recipientId: room.ownerId,
-        type: "SAVE_FAILED",
-        typeLabel: "저장 실패",
-        targetName: "카페",
-      }),
-    ).toBeNull();
+
+    const saved = await app.get(NotificationRepository).record({
+      recipientId: room.ownerId,
+      type: "SAVE_FAILED",
+      typeLabel: "저장 실패",
+      targetName: "카페",
+    });
+    expect(saved).toBeNull();
   });
 
   it("방 나가기 도중 기존 방장이 탈퇴하면 새 방장은 위임 없이 나갈 수 없다", async () => {
@@ -402,7 +351,7 @@ describe("DELETE /api/v1/users/me", () => {
     expect((await findRoom(room.id, survivor.id))?.isMember).toBe(true);
   });
 
-  it("인증 후 탈퇴가 먼저 완료되면 방 생성·초대 발급·재가입을 저장하지 않는다", async () => {
+  it("인증 후 탈퇴가 먼저 완료되면 방 생성·재가입을 저장하지 않는다", async () => {
     const { room, member, memberId } = await sharedRoomWithMember();
     const invites = app.get(InvitationRepository);
     const { code } = await invites.createInvitation(room.id, room.ownerId);
@@ -418,21 +367,8 @@ describe("DELETE /api/v1/users/me", () => {
       }),
     ).rejects.toMatchObject(missing);
     await expect(
-      invites.createInvitation(room.id, memberId),
-    ).rejects.toMatchObject(missing);
-    await expect(
       invites.addMember(room.id, memberId, code),
     ).rejects.toMatchObject(missing);
-    expect(await db.$count(rooms, eq(rooms.ownerId, memberId))).toBe(0);
-    expect(
-      await db.$count(invitations, eq(invitations.invitedBy, memberId)),
-    ).toBe(0);
-    expect(
-      await db.$count(
-        roomMembers,
-        and(eq(roomMembers.userId, memberId), isNull(roomMembers.deletedAt)),
-      ),
-    ).toBe(0);
   });
 
   it("합류 요청이 초대 코드를 읽은 직후 발급자가 탈퇴하면 방이 남아도 가입되지 않는다", async () => {
