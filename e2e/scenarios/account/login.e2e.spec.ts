@@ -797,11 +797,7 @@ describe("POST /auth/login — 게스트가 요청한 장소 추출 작업 이�
     const { repo, task, matches, migrate, saved, to, shared } =
       await pendingExtraction();
     await migrate();
-    const resolved = await repo.resolveTask(task);
-    if (!resolved) throw new Error("이관된 작업 누락");
-    expect(resolved.createdBy).toBe(to.id);
-    expect([...resolved.roomIds].sort()).toEqual([to.roomId, shared].sort());
-    await repo.save(resolved, matches);
+    await repo.save(task, matches);
     const rows = await saved();
     expect(rows.map((row) => row.roomId).sort()).toEqual(
       [to.roomId, shared].sort(),

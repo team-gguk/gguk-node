@@ -1,10 +1,10 @@
+import { randomUUID } from "node:crypto";
 import {
   Body,
   Controller,
   Header,
   HttpCode,
   HttpStatus,
-  NotImplementedException,
   Post,
   Req,
 } from "@nestjs/common";
@@ -16,10 +16,17 @@ import {
   ApiSecurity,
   ApiTags,
 } from "@nestjs/swagger";
-import { AuthUid } from "../../common/decorators/auth-uid.decorator";
 import { RequireAuthUid } from "../../common/decorators/require-auth-uid.decorator";
+import { SessionId } from "../../common/decorators/session-id.decorator";
+import {
+  AUTHORIZATION_HEADER,
+  authenticate,
+  type RequestWithAuthUid,
+} from "../../common/guards/auth-uid.guard";
 import { readRequestHeader } from "../../common/guards/request-header";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
+import { FirebaseTokenVerifier } from "../../infrastructures/auth/firebase-token-verifier";
+import { invalidToken } from "../../infrastructures/auth/token-verifier";
 import {
   errorApiSchema,
   noStoreApiHeaders,
@@ -35,14 +42,20 @@ import {
 } from "./account.dto";
 import type { TokenPair } from "./account.type";
 import { LoginService } from "./login.service";
+import { SessionService } from "./session.service";
 
 @ApiTags("auth")
 @Controller("api/v1/auth")
 export class AuthController {
-  constructor(private readonly loginService: LoginService) {}
+  constructor(
+    private readonly loginService: LoginService,
+    private readonly sessionService: SessionService,
+    private readonly firebaseTokenVerifier: FirebaseTokenVerifier,
+  ) {}
 
   @Post("guest")
   @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "no-store")
   @ApiOperation({
     summary: "게스트 시작",
     description:
@@ -69,8 +82,13 @@ export class AuthController {
       "첨부한 Firebase 토큰이 유효하지 않음 (UNAUTHORIZED / TOKEN_EXPIRED)",
     schema: errorApiSchema("UNAUTHORIZED", "TOKEN_EXPIRED"),
   })
-  guest(): never {
-    throw new NotImplementedException();
+  async guest(@Req() request: RequestWithAuthUid): Promise<TokenPair> {
+    // 토큰이 잘못됐을 때 새 계정을 만들면 기록을 잃으므로, 헤더가 아예 없을 때만 만든다.
+    const authUid =
+      readRequestHeader(request, AUTHORIZATION_HEADER) === undefined
+        ? randomUUID()
+        : (await authenticate(request, this.firebaseTokenVerifier)).uid;
+    return await this.sessionService.issue(authUid);
   }
 
   @Post("login")
@@ -135,10 +153,11 @@ export class AuthController {
 
   @Post("refresh")
   @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "no-store")
   @ApiOperation({
     summary: "토큰 갱신",
     description:
-      "access 토큰과 refresh 토큰을 함께 교체한다. 직전 refresh 토큰으로 60초 안에 다시 요청하면 " +
+      "access 토큰과 refresh 토큰을 함께 교체한다. 교체한 뒤 60초 동안은 새 토큰이나 직전 토큰으로 요청해도 " +
       "같은 토큰 쌍을 돌려준다. 응답을 받지 못했거나 본앱과 공유 익스텐션이 동시에 갱신하는 경우를 위한 것이다. " +
       "그보다 오래된 토큰을 다시 쓰면 세션을 폐기한다.",
   })
@@ -161,9 +180,9 @@ export class AuthController {
     schema: errorApiSchema("INVALID_REFRESH_TOKEN"),
   })
   refresh(
-    @Body(new ValibotPipe(refreshRequestSchema)) _body: RefreshRequest,
-  ): never {
-    throw new NotImplementedException();
+    @Body(new ValibotPipe(refreshRequestSchema)) body: RefreshRequest,
+  ): Promise<TokenPair> {
+    return this.sessionService.refresh(body.refreshToken);
   }
 
   @Post("logout")
@@ -176,7 +195,10 @@ export class AuthController {
       "다른 기기의 세션은 유지된다. 게스트가 로그아웃하면 그 계정은 되찾을 수 없다.",
   })
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
-  logout(@AuthUid() _authUid: string): never {
-    throw new NotImplementedException();
+  async logout(@SessionId() sessionId: string | null): Promise<{ ok: true }> {
+    // Firebase 토큰에는 끊을 세션이 없다.
+    if (!sessionId) throw invalidToken();
+    await this.sessionService.revoke(sessionId);
+    return { ok: true };
   }
 }
