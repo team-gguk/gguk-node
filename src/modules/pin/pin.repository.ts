@@ -4,11 +4,14 @@ import { BaseRepository } from "../../infrastructures/db/base.repository";
 import { places } from "../place/place.schema";
 import { distanceToPlace } from "../place/place.sql";
 import { rooms } from "../room/room.schema";
+import { lockMemberRooms } from "../room/room.transaction";
 import { roomMembers } from "../room/room-member.schema";
 import { sources } from "../source/source.schema";
 import { users } from "../user/user.schema";
+import { lockActiveUser } from "../user/user.transaction";
 import { pins } from "./pin.schema";
 import { activeCommentCount, stalenessOfPin } from "./pin.sql";
+import { lockMemberPin } from "./pin.transaction";
 import type {
   PinForUserRow,
   PinJoinRow,
@@ -222,21 +225,52 @@ export class PinRepository extends BaseRepository {
     return rows.length > 0;
   }
 
-  async insertMany(
-    values: Array<{
-      roomId: string;
-      placeId: string;
-      sourceId: string | null;
-      createdBy: string;
-      images: string[] | null;
-    }>,
-  ): Promise<void> {
-    await this.db.insert(pins).values(values);
+  async duplicateToRooms(
+    userId: string,
+    source: PinForUserRow,
+    roomIds: string[],
+  ): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      await lockActiveUser(tx, userId);
+      const required = [...new Set([source.roomId, ...roomIds])];
+      const active = await lockMemberRooms(tx, userId, required);
+      if (active.length !== required.length) return false;
+
+      const [pin] = await tx
+        .select({
+          placeId: pins.placeId,
+          sourceId: pins.sourceId,
+          images: pins.images,
+        })
+        .from(pins)
+        .where(
+          and(
+            eq(pins.id, source.id),
+            eq(pins.roomId, source.roomId),
+            isNull(pins.deletedAt),
+          ),
+        )
+        .for("share");
+      if (!pin) return false;
+      // 원본과 같은 게시물이므로 GCS 객체는 그대로 두고 URL 배열만 복사한다.
+      await tx.insert(pins).values(
+        roomIds.map((roomId) => ({
+          ...pin,
+          roomId,
+          createdBy: userId,
+        })),
+      );
+      return true;
+    });
   }
 
   /** 접근 로그 추가(append-only). */
-  async insertAccess(pinId: string, userId: string): Promise<void> {
-    await this.db.insert(pinAccesses).values({ pinId, userId });
+  async insertAccess(pinId: string, userId: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      if (!(await lockMemberPin(tx, userId, pinId))) return false;
+      await tx.insert(pinAccesses).values({ pinId, userId });
+      return true;
+    });
   }
 
   /**
@@ -247,6 +281,7 @@ export class PinRepository extends BaseRepository {
    */
   async softDelete(pinId: string, userId: string): Promise<boolean> {
     return await this.db.transaction(async (tx) => {
+      await lockActiveUser(tx, userId);
       const [deleted] = await tx
         .update(pins)
         .set({ deletedAt: new Date() })

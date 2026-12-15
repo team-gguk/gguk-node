@@ -1,3 +1,5 @@
+// firebase-admin의 jwks-rsa가 require("jose")를 호출하기 전에 Bun에서 ESM 로딩을 마친다.
+import "jose";
 import { afterAll, beforeAll } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";

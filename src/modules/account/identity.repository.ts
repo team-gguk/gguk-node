@@ -1,14 +1,12 @@
 import { HttpStatus, Injectable } from "@nestjs/common";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { AppException } from "../../common/exceptions/app.exception";
-import { invalidToken } from "../../infrastructures/auth/token-verifier";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
 import type { VerifiedIdentity } from "../../infrastructures/social/social.type";
 import { users } from "../user/user.schema";
 import type { IdentityProvider } from "./account.dto";
-import { lockAccount } from "./account.transaction";
+import { ensureActiveSession, lockAccount } from "./account.transaction";
 import type { SessionTransaction } from "./account.type";
-import { authSessions } from "./auth-session.schema";
 import { userIdentities } from "./user-identity.schema";
 
 type RevokeApple = (refreshToken: string, clientId: string) => Promise<void>;
@@ -33,26 +31,7 @@ export class IdentityRepository extends BaseRepository {
         HttpStatus.UNAUTHORIZED,
       );
     }
-    await this.ensureSession(authUid, sid, tx);
-  }
-
-  private async ensureSession(
-    authUid: string,
-    sid: string,
-    tx?: SessionTransaction,
-  ): Promise<void> {
-    const query = (tx ?? this.db)
-      .select({ id: authSessions.id })
-      .from(authSessions)
-      .where(
-        and(
-          eq(authSessions.id, sid),
-          eq(authSessions.authUid, authUid),
-          gt(authSessions.expiresAt, sql`now()`),
-        ),
-      );
-    const [session] = await (tx ? query.for("share") : query);
-    if (!session) throw invalidToken();
+    await ensureActiveSession(tx, authUid, sid);
   }
 
   private async requireLinkedProviders(
@@ -74,7 +53,7 @@ export class IdentityRepository extends BaseRepository {
   }
 
   async ensureCanLink(authUid: string, sid: string): Promise<void> {
-    await this.ensureSession(authUid, sid);
+    await ensureActiveSession(this.db, authUid, sid);
     await this.requireLinkedProviders(authUid);
   }
 

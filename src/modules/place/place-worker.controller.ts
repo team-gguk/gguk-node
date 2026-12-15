@@ -22,27 +22,14 @@ import {
 } from "../../common/tasks/pin-extraction-task.dto";
 import type { Env } from "../../config/env.schema";
 import { NotificationService } from "../notification/notification.service";
-import type {
-  DuplicatedPlace,
-  PlaceExtraction,
-  PlaceMatch,
-} from "./place.type";
+import type { DuplicatedPlace, PlaceExtraction } from "./place.type";
+import type { PlaceResultRepository } from "./place-result.repository";
 
 interface PlaceExtractor {
   extractFromUrl(url: string): Promise<PlaceExtraction>;
 }
 
-interface PlaceResultStore {
-  activeRoomIdsForTask(task: PinExtractionTask): Promise<string[]>;
-  save(
-    task: PinExtractionTask,
-    matches: PlaceMatch[],
-  ): Promise<{
-    readonly retryableFailures: number;
-    readonly persistedPlaces: number;
-    readonly duplicatedPlaces: readonly DuplicatedPlace[];
-  }>;
-}
+type PlaceResultStore = Pick<PlaceResultRepository, "resolveTask" | "save">;
 
 export const PLACE_EXTRACTOR = Symbol("PLACE_EXTRACTOR");
 export const PLACE_RESULT_STORE = Symbol("PLACE_RESULT_STORE");
@@ -85,9 +72,8 @@ export class PlaceWorkerController {
     }
     const task: PinExtractionTask = parsed.output;
 
-    const activeRoomIds =
-      await this.placeResultRepository.activeRoomIdsForTask(task);
-    if (activeRoomIds.length === 0) {
+    const activeTask = await this.placeResultRepository.resolveTask(task);
+    if (!activeTask) {
       this.logger.warn(
         {
           roomIds: task.roomIds,
@@ -98,21 +84,21 @@ export class PlaceWorkerController {
       );
       return;
     }
-    const activeTask: PinExtractionTask = { ...task, roomIds: activeRoomIds };
 
     try {
       const { matches } = await this.placeService.extractFromUrl(
         activeTask.url,
       );
       const result = await this.placeResultRepository.save(activeTask, matches);
-      await this.notifyDuplicated(activeTask, result.duplicatedPlaces);
+      if (!result) return;
+      await this.notifyDuplicated(result.task, result.duplicatedPlaces);
       if (result.retryableFailures > 0) {
         throw new ServiceUnavailableException(
           "일부 장소 검색이 일시적으로 실패했습니다.",
         );
       }
       if (result.persistedPlaces === 0) {
-        await this.notifyFailed(activeTask);
+        await this.notifyFailed(result.task);
       }
     } catch (error) {
       if (this.shouldAcknowledge(error)) {
@@ -166,7 +152,9 @@ export class PlaceWorkerController {
     );
   }
 
-  private async notifyFailed(task: PinExtractionTask): Promise<void> {
+  private async notifyFailed(request: PinExtractionTask): Promise<void> {
+    const task = await this.placeResultRepository.resolveTask(request);
+    if (!task) return;
     await this.notificationService.recordAndNotify({
       recipientId: task.createdBy,
       type: "SAVE_FAILED",

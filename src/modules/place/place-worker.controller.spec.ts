@@ -32,6 +32,7 @@ const extraction = (matches: PlaceMatch[], images: string[] = []) => ({
 });
 
 const saveResult = (over: Record<string, unknown> = {}) => ({
+  task: TASK,
   retryableFailures: 0,
   persistedPlaces: 0,
   duplicatedPlaces: [],
@@ -40,7 +41,7 @@ const saveResult = (over: Record<string, unknown> = {}) => ({
 
 function createController() {
   const extractFromUrl = jest.fn();
-  const activeRoomIdsForTask = jest.fn().mockResolvedValue(TASK.roomIds);
+  const resolveTask = jest.fn().mockResolvedValue(TASK);
   const save = jest.fn().mockResolvedValue(saveResult());
   const recordAndNotify = jest.fn().mockResolvedValue(undefined);
   const placeService: Pick<PlaceService, "extractFromUrl"> = {
@@ -48,9 +49,9 @@ function createController() {
   };
   const placeResultRepository: Pick<
     PlaceResultRepository,
-    "activeRoomIdsForTask" | "save"
+    "resolveTask" | "save"
   > = {
-    activeRoomIdsForTask,
+    resolveTask,
     save,
   };
 
@@ -62,7 +63,7 @@ function createController() {
       { getOrThrow: () => MAX_ATTEMPTS } as never,
     ),
     extractFromUrl,
-    activeRoomIdsForTask,
+    resolveTask,
     save,
     recordAndNotify,
   };
@@ -137,12 +138,20 @@ describe("PlaceWorkerController retry policy", () => {
   });
 
   it("stale task는 추출하지 않고 acknowledge한다", async () => {
-    const { controller, extractFromUrl, activeRoomIdsForTask } =
-      createController();
-    activeRoomIdsForTask.mockResolvedValue([]);
+    const { controller, extractFromUrl, resolveTask } = createController();
+    resolveTask.mockResolvedValue(undefined);
 
     await expect(controller.process(TASK)).resolves.toBeUndefined();
     expect(extractFromUrl).not.toHaveBeenCalled();
+  });
+
+  it("추출 도중 저장 대상이 사라지면 실패 알림 없이 작업을 끝낸다", async () => {
+    const { controller, extractFromUrl, save, recordAndNotify } =
+      createController();
+    extractFromUrl.mockResolvedValue(extraction([SUCCESSFUL_MATCH]));
+    save.mockResolvedValue(undefined);
+    await controller.process(TASK);
+    expect(recordAndNotify).not.toHaveBeenCalled();
   });
 
   it("malformed task는 추출하지 않고 204 acknowledge한다", async () => {
@@ -153,14 +162,13 @@ describe("PlaceWorkerController retry policy", () => {
   });
 
   it("방이 11개인 task도 추출한다", async () => {
-    const { controller, extractFromUrl, activeRoomIdsForTask } =
-      createController();
+    const { controller, extractFromUrl, resolveTask } = createController();
     const roomIds = Array.from(
       { length: 11 },
       (_, index) =>
         `11111111-1111-4111-8111-${String(index).padStart(12, "0")}`,
     );
-    activeRoomIdsForTask.mockResolvedValue(roomIds);
+    resolveTask.mockResolvedValue({ ...TASK, roomIds });
     extractFromUrl.mockResolvedValue(extraction([]));
 
     await expect(

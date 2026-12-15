@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { AppModule } from "../../../src/app.module";
 import { AppException } from "../../../src/common/exceptions/app.exception";
 import { AccessTokenService } from "../../../src/infrastructures/auth/access-token.service";
@@ -13,6 +13,20 @@ import type { SocialCredential } from "../../../src/modules/account/account.dto"
 import { authSessions } from "../../../src/modules/account/auth-session.schema";
 import { SessionService } from "../../../src/modules/account/session.service";
 import { userIdentities } from "../../../src/modules/account/user-identity.schema";
+import { InvitationRepository } from "../../../src/modules/invitation/invitation.repository";
+import { invitations } from "../../../src/modules/invitation/invitation.schema";
+import { generateInvitationCode } from "../../../src/modules/invitation/invitation.util";
+import { NotificationRepository } from "../../../src/modules/notification/notification.repository";
+import { notifications } from "../../../src/modules/notification/notification.schema";
+import { pins } from "../../../src/modules/pin/pin.schema";
+import { pinAccesses } from "../../../src/modules/pin/pin-access.schema";
+import { pinComments } from "../../../src/modules/pin/pin-comment.schema";
+import { places } from "../../../src/modules/place/place.schema";
+import type { PlaceMatch } from "../../../src/modules/place/place.type";
+import { PlaceResultRepository } from "../../../src/modules/place/place-result.repository";
+import { rooms } from "../../../src/modules/room/room.schema";
+import { roomMembers } from "../../../src/modules/room/room-member.schema";
+import { sources } from "../../../src/modules/source/source.schema";
 import { users } from "../../../src/modules/user/user.schema";
 import { authHeaders, withFakeTokenVerifier } from "../../auth";
 import { startApp } from "../../start-app";
@@ -219,21 +233,32 @@ describe("POST /auth/login", () => {
     expect(ids).not.toContain(current.sid);
   });
 
-  it("이미 연결된 소셜 계정으로 전환해도 게스트 기록을 합치지 않는다", async () => {
+  it("기존 소셜 계정에 프로필이 없으면 게스트 프로필과 개인방을 그대로 넘긴다", async () => {
     const current = await guest();
+    await guest(current.uid);
     const sub = randomUUID();
     const owner = await signedIn(await login(sub));
-    const [profile] = await db
-      .insert(users)
-      .values({ authUid: current.uid, nickname: "게스트" })
-      .returning();
+    const [original] = await sessionsFor(owner);
+    const profile = await seedProfile(current.uid, "게스트");
+    await db
+      .update(authSessions)
+      .set({ fcmToken: "guest-device" })
+      .where(eq(authSessions.id, current.sid));
     expect(await signedIn(await login(sub, current.authorization))).toBe(owner);
-    expect(owner).not.toBe(current.uid);
-    expect(
-      (await db.select().from(users).where(eq(users.id, profile.id)))[0]
-        .authUid,
-    ).toBe(current.uid);
+    expect(await activeProfiles(owner)).toMatchObject([
+      { id: profile.id, nickname: "게스트" },
+    ]);
+    expect(await activeProfiles(current.uid)).toHaveLength(0);
+    expect(await activeRoom(profile.roomId)).toMatchObject({
+      ownerId: profile.id,
+    });
     expect(await sessionsFor(current.uid)).toHaveLength(0);
+    const rows = await sessionsFor(owner);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((s) => s.id === original.id)).toEqual(original);
+    expect(rows.find((s) => s.id !== original.id)?.fcmToken).toBe(
+      "guest-device",
+    );
   });
 
   it("Apple 재로그인은 기존 연결일을 유지하고 두 폐기 자격정보를 함께 갱신한다", async () => {
@@ -327,5 +352,496 @@ describe("POST /auth/login", () => {
     expect((await sessionsFor(current.uid)).map((s) => s.id)).toEqual([
       current.sid,
     ]);
+  });
+});
+
+const activeProfiles = (uid: string) =>
+  db
+    .select()
+    .from(users)
+    .where(and(eq(users.authUid, uid), isNull(users.deletedAt)));
+
+async function activeRoom(id: string) {
+  const [room] = await db
+    .select()
+    .from(rooms)
+    .where(and(eq(rooms.id, id), isNull(rooms.deletedAt)));
+  return room;
+}
+
+async function seedRoom(
+  ownerId: string,
+  type: "personal" | "shared",
+  members: string[] = [],
+) {
+  const [room] = await db
+    .insert(rooms)
+    .values({ ownerId, type, name: "테스트방", color: "gray" })
+    .returning();
+  await db
+    .insert(roomMembers)
+    .values(
+      [ownerId, ...members].map((userId) => ({ roomId: room.id, userId })),
+    );
+  return room.id;
+}
+
+async function seedProfile(authUid: string, nickname: string) {
+  const [profile] = await db
+    .insert(users)
+    .values({ authUid, nickname })
+    .returning();
+  return { id: profile.id, roomId: await seedRoom(profile.id, "personal") };
+}
+
+async function seedPlace() {
+  const [place] = await db
+    .insert(places)
+    .values({
+      provider: "kakao",
+      providerPlaceId: randomUUID(),
+      name: "카페",
+      address: "서울",
+      lat: 37.5,
+      lng: 127,
+    })
+    .returning();
+  return place.id;
+}
+
+async function migrationPair() {
+  const current = await guest();
+  const sub = randomUUID();
+  const owner = await signedIn(await login(sub));
+  const from = await seedProfile(current.uid, "게스트");
+  const to = await seedProfile(owner, "기존회원");
+  return { current, sub, owner, from, to };
+}
+
+describe("POST /auth/login — 기존 회원으로 게스트 데이터 이관", () => {
+  it("두 게스트가 같은 소셜 계정에 동시에 처음 로그인해도 양쪽 기록을 한 번씩 합친다", async () => {
+    const sub = randomUUID();
+    const guests = [await guest(), await guest()];
+    const profiles = await Promise.all(
+      guests.map((g) => seedProfile(g.uid, "게스트")),
+    );
+    for (const profile of profiles) {
+      await db.insert(pins).values({
+        roomId: profile.roomId,
+        createdBy: profile.id,
+        placeId: await seedPlace(),
+      });
+    }
+    const [first, second] = await Promise.all(
+      guests.map((g) => login(sub, g.authorization).then(signedIn)),
+    );
+    expect(first).toBe(second);
+    expect(await subFor(sub)).toHaveLength(1);
+    expect(await sessionsFor(first)).toHaveLength(2);
+    const winner = guests.findIndex((g) => g.uid === first);
+    expect(winner).toBeGreaterThanOrEqual(0);
+    const other = 1 - winner;
+    expect(await sessionsFor(guests[other].uid)).toHaveLength(0);
+    expect(await activeRoom(profiles[other].roomId)).toBeUndefined();
+    const saved = await db
+      .select()
+      .from(pins)
+      .where(
+        and(eq(pins.roomId, profiles[winner].roomId), isNull(pins.deletedAt)),
+      );
+    expect(saved).toHaveLength(2);
+    expect(saved.every((pin) => pin.createdBy === profiles[winner].id)).toBe(
+      true,
+    );
+  });
+
+  it("프로필이 없는 게스트는 기존 회원의 프로필을 유지하고 게스트 세션만 정리한다", async () => {
+    const current = await guest();
+    await guest(current.uid);
+    const sub = randomUUID();
+    const owner = await signedIn(await login(sub));
+    const member = await seedProfile(owner, "기존회원");
+    expect(await signedIn(await login(sub, current.authorization))).toBe(owner);
+    expect(await sessionsFor(current.uid)).toHaveLength(0);
+    expect(await sessionsFor(owner)).toHaveLength(2);
+    expect((await activeRoom(member.roomId))?.ownerId).toBe(member.id);
+  });
+
+  it("개인방의 중복 장소는 회원 핀에 합치고 코멘트·조회 기록과 알림 대상을 유지한다", async () => {
+    const { current, sub, owner, from, to } = await migrationPair();
+    const placeId = await seedPlace();
+    const [original, duplicate, unique] = await db
+      .insert(pins)
+      .values([
+        { roomId: to.roomId, createdBy: to.id, placeId, images: ["a", "b"] },
+        {
+          roomId: from.roomId,
+          createdBy: from.id,
+          placeId,
+          images: ["b", "c"],
+        },
+        { roomId: from.roomId, createdBy: from.id, placeId: await seedPlace() },
+      ])
+      .returning();
+    await db.insert(pinComments).values([
+      { pinId: original.id, createdBy: to.id, content: "회원 기록" },
+      {
+        pinId: duplicate.id,
+        createdBy: from.id,
+        content: "게스트 기록",
+        authorNickname: "예전닉네임",
+        authorAvatar: { color: "pink" },
+      },
+    ]);
+    await db
+      .insert(pinAccesses)
+      .values({ pinId: duplicate.id, userId: from.id });
+    const notice = {
+      type: "PIN_DUPLICATED" as const,
+      typeLabel: "중복",
+      targetName: "카페",
+    };
+    await db.insert(notifications).values([
+      {
+        ...notice,
+        recipientId: from.id,
+        payload: { placeId, pinId: duplicate.id },
+      },
+      { ...notice, recipientId: from.id, key: "same" },
+      { ...notice, recipientId: to.id, key: "same" },
+    ]);
+
+    expect(await signedIn(await login(sub, current.authorization))).toBe(owner);
+    expect(await activeProfiles(owner)).toMatchObject([
+      { id: to.id, nickname: "기존회원" },
+    ]);
+    expect(await activeProfiles(current.uid)).toHaveLength(0);
+    expect(await activeRoom(from.roomId)).toBeUndefined();
+    const saved = await db
+      .select()
+      .from(pins)
+      .where(and(eq(pins.roomId, to.roomId), isNull(pins.deletedAt)));
+    expect(saved).toHaveLength(2);
+    expect(saved.find((p) => p.id === original.id)?.images).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(saved.find((p) => p.id === unique.id)?.createdBy).toBe(to.id);
+    const comments = await db
+      .select()
+      .from(pinComments)
+      .where(
+        and(eq(pinComments.pinId, original.id), isNull(pinComments.deletedAt)),
+      );
+    expect(comments).toHaveLength(2);
+    expect(comments.find((c) => c.content === "게스트 기록")).toMatchObject({
+      createdBy: to.id,
+      authorNickname: "예전닉네임",
+      authorAvatar: { color: "pink" },
+    });
+    expect(comments.find((c) => c.content === "회원 기록")?.createdBy).toBe(
+      to.id,
+    );
+    expect(
+      await db
+        .select()
+        .from(pinAccesses)
+        .where(eq(pinAccesses.pinId, original.id)),
+    ).toMatchObject([{ userId: to.id }]);
+    const inbox = await db
+      .select()
+      .from(notifications)
+      .where(
+        and(
+          inArray(notifications.recipientId, [from.id, to.id]),
+          isNull(notifications.deletedAt),
+        ),
+      );
+    expect(inbox).toHaveLength(2);
+    expect(inbox.every((n) => n.recipientId === to.id)).toBe(true);
+    expect(inbox.find((n) => n.key === null)?.payload).toEqual({
+      placeId,
+      pinId: original.id,
+    });
+  });
+
+  it("공동방의 방장과 멤버십을 이전하고 초대가 중복되면 기존 회원의 링크를 남긴다", async () => {
+    const { current, sub, owner, from, to } = await migrationPair();
+    const friend = await seedProfile(randomUUID(), "친구");
+    const overlap = await seedRoom(from.id, "shared", [to.id, friend.id]);
+    const joined = await seedRoom(friend.id, "shared", [from.id]);
+    const links = await db
+      .insert(invitations)
+      .values([
+        { roomId: overlap, invitedBy: from.id, code: generateInvitationCode() },
+        { roomId: overlap, invitedBy: to.id, code: generateInvitationCode() },
+        {
+          roomId: overlap,
+          invitedBy: friend.id,
+          code: generateInvitationCode(),
+        },
+        { roomId: joined, invitedBy: from.id, code: generateInvitationCode() },
+      ])
+      .returning();
+    const [pin] = await db
+      .insert(pins)
+      .values({
+        roomId: overlap,
+        placeId: await seedPlace(),
+        createdBy: from.id,
+      })
+      .returning();
+    await db.insert(pinComments).values({
+      pinId: pin.id,
+      createdBy: from.id,
+      content: "예전 공동방 코멘트",
+    });
+
+    expect(await signedIn(await login(sub, current.authorization))).toBe(owner);
+    expect((await activeRoom(overlap)).ownerId).toBe(to.id);
+    expect((await activeRoom(joined)).ownerId).toBe(friend.id);
+    for (const id of [overlap, joined]) {
+      const members = await db
+        .select()
+        .from(roomMembers)
+        .where(and(eq(roomMembers.roomId, id), isNull(roomMembers.deletedAt)));
+      expect(members.map((m) => m.userId).sort()).toEqual(
+        [to.id, friend.id].sort(),
+      );
+    }
+    const activeLinks = await db
+      .select()
+      .from(invitations)
+      .where(
+        and(
+          inArray(invitations.roomId, [overlap, joined]),
+          isNull(invitations.deletedAt),
+        ),
+      );
+    expect(activeLinks).toHaveLength(3);
+    const invitedBy = new Map(
+      activeLinks.map((link) => [link.code, link.invitedBy]),
+    );
+    expect(invitedBy.get(links[1].code)).toBe(to.id);
+    expect(invitedBy.get(links[2].code)).toBe(friend.id);
+    expect(invitedBy.get(links[3].code)).toBe(to.id);
+    // 이관 전에 인증만 끝난 초대 발급 요청도 이전 사용자의 링크를 되살릴 수 없다.
+    const invites = app.get(InvitationRepository);
+    await expect(
+      invites.createInvitation(overlap, from.id),
+    ).rejects.toMatchObject({
+      errorCode: "USER_NOT_REGISTERED",
+    });
+    expect(await invites.createInvitation(overlap, to.id)).toEqual({
+      code: links[1].code,
+    });
+    expect(
+      await db.select().from(pins).where(eq(pins.id, pin.id)),
+    ).toMatchObject([{ roomId: overlap, createdBy: to.id, deletedAt: null }]);
+    expect(
+      await db.select().from(pinComments).where(eq(pinComments.pinId, pin.id)),
+    ).toMatchObject([{ createdBy: to.id, deletedAt: null }]);
+  });
+
+  it("저장 직후 이관된 중복 핀의 알림은 회원 핀으로 한 번만 연결한다", async () => {
+    const { current, sub, owner, from, to } = await migrationPair();
+    const placeId = await seedPlace();
+    const [original, duplicate] = await db
+      .insert(pins)
+      .values([
+        { roomId: to.roomId, createdBy: to.id, placeId },
+        { roomId: from.roomId, createdBy: from.id, placeId },
+      ])
+      .returning();
+    const pending = {
+      recipientId: from.id,
+      type: "PIN_DUPLICATED" as const,
+      typeLabel: "이미 저장해둔 곳이에요",
+      targetName: "카페",
+      key: randomUUID(),
+      payload: { pinId: duplicate.id, placeId },
+    };
+    const repo = app.get(NotificationRepository);
+    const before = await repo.record({ ...pending, key: randomUUID() });
+    await db
+      .update(authSessions)
+      .set({ fcmToken: "current-device" })
+      .where(eq(authSessions.id, current.sid));
+    expect(await signedIn(await login(sub, current.authorization))).toBe(owner);
+    const after = await repo.record(pending);
+    if (!before || !after) throw new Error("이관 전후의 알림이 필요합니다.");
+    for (const { id } of [before, after]) {
+      expect(await repo.findStoredPush(id)).toEqual({
+        tokens: ["current-device"],
+        payload: { pinId: original.id, placeId },
+      });
+    }
+    expect(await repo.record(pending)).toBeNull();
+    expect(
+      await db.$count(notifications, eq(notifications.recipientId, from.id)),
+    ).toBe(0);
+  });
+
+  it("서명 실패 시 이관과 세션 교체를 되돌리고 재시도하면 핀을 한 번만 옮긴다", async () => {
+    const { current, sub, owner, from, to } = await migrationPair();
+    const [pin] = await db
+      .insert(pins)
+      .values({
+        roomId: from.roomId,
+        placeId: await seedPlace(),
+        createdBy: from.id,
+      })
+      .returning();
+    const signing = spyOn(access, "sign").mockRejectedValueOnce(
+      new Error("테스트 서명 실패"),
+    );
+    try {
+      expect((await login(sub, current.authorization)).status).toBe(500);
+    } finally {
+      signing.mockRestore();
+    }
+    expect(await activeProfiles(current.uid)).toMatchObject([{ id: from.id }]);
+    expect(await sessionsFor(current.uid)).toMatchObject([{ id: current.sid }]);
+    expect(await sessionsFor(owner)).toHaveLength(1);
+    const activePins = () =>
+      db
+        .select()
+        .from(pins)
+        .where(and(eq(pins.placeId, pin.placeId), isNull(pins.deletedAt)));
+    expect(await activePins()).toMatchObject([
+      { roomId: from.roomId, createdBy: from.id },
+    ]);
+    expect(await signedIn(await login(sub, current.authorization))).toBe(owner);
+    expect(await activePins()).toMatchObject([
+      { roomId: to.roomId, createdBy: to.id },
+    ]);
+    expect((await login(sub, current.authorization)).status).toBe(401);
+  });
+
+  it("두 기기가 서로 다른 기존 계정으로 동시에 로그인해도 한 쪽만 게스트 기록을 받는다", async () => {
+    const first = await guest();
+    const second = await guest(first.uid);
+    const from = await seedProfile(first.uid, "게스트");
+    const subs = [randomUUID(), randomUUID()];
+    const owners = await Promise.all(
+      subs.map(async (sub) => signedIn(await login(sub))),
+    );
+    const results = await Promise.all([
+      login(subs[0], first.authorization),
+      login(subs[1], second.authorization),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+    const winner = results.findIndex((r) => r.status === 200);
+    expect(await signedIn(results[winner])).toBe(owners[winner]);
+    expect(await activeProfiles(owners[winner])).toMatchObject([
+      { id: from.id },
+    ]);
+    expect(await activeProfiles(owners[1 - winner])).toHaveLength(0);
+    expect(await sessionsFor(first.uid)).toHaveLength(0);
+  });
+});
+
+describe("POST /auth/login — 게스트가 요청한 장소 추출 작업 이관", () => {
+  async function pendingExtraction() {
+    const { current, sub, owner, from, to } = await migrationPair();
+    const friend = await seedProfile(randomUUID(), "친구");
+    const shared = await seedRoom(friend.id, "shared", [from.id]);
+    const url = `https://www.instagram.com/p/e2e-${randomUUID()}/`;
+    const [source] = await db
+      .insert(sources)
+      .values({ type: "instagram", originalUrl: url })
+      .returning({ id: sources.id });
+    const task = {
+      roomIds: [from.roomId, shared],
+      sourceId: source.id,
+      createdBy: from.id,
+      url,
+      enqueuedAt: new Date().toISOString(),
+    };
+    const matches: PlaceMatch[] = [
+      {
+        extracted: {
+          placeName: "카페",
+          areaName: "서울",
+          areaType: "region",
+          relation: "",
+        },
+        images: [],
+        geocoding: { status: "fulfilled" },
+        matches: [
+          {
+            provider: "kakao",
+            providerPlaceId: randomUUID(),
+            placeName: "카페",
+            address: "서울",
+            coordinate: { lat: 37.5, lng: 127 },
+          },
+        ],
+      },
+    ];
+    const repo = app.get(PlaceResultRepository);
+    const migrate = async () => {
+      const response = await login(sub, current.authorization);
+      expect(await signedIn(response)).toBe(owner);
+    };
+    const saved = () =>
+      db
+        .select({ roomId: pins.roomId, createdBy: pins.createdBy })
+        .from(pins)
+        .where(eq(pins.sourceId, source.id));
+    return { repo, task, matches, migrate, saved, to, shared };
+  }
+
+  it("대기 중에 이관하면 회원의 개인방과 기존 공동방에 회원 명의로 한 번씩 저장한다", async () => {
+    const { repo, task, matches, migrate, saved, to, shared } =
+      await pendingExtraction();
+    await migrate();
+    await repo.save(task, matches);
+    const rows = await saved();
+    expect(rows.map((row) => row.roomId).sort()).toEqual(
+      [to.roomId, shared].sort(),
+    );
+    expect(rows.map((row) => row.createdBy)).toEqual([to.id, to.id]);
+    await repo.save(task, matches);
+    expect(await saved()).toHaveLength(2);
+  });
+
+  it("추출 도중 이관하고 공동방을 나가면 저장 시점에 회원 개인방만 남는다", async () => {
+    const { repo, task, matches, migrate, saved, to, shared } =
+      await pendingExtraction();
+    const started = await repo.resolveTask(task);
+    if (!started) throw new Error("게스트 작업 누락");
+    expect(started.createdBy).toBe(task.createdBy);
+    expect(started.roomIds).toContain(shared);
+    await migrate();
+    await db
+      .update(roomMembers)
+      .set({ deletedAt: new Date() })
+      .where(
+        and(eq(roomMembers.roomId, shared), eq(roomMembers.userId, to.id)),
+      );
+    expect((await repo.resolveTask(task))?.roomIds).toEqual([to.roomId]);
+    const result = await repo.save(started, matches);
+    expect(result?.task).toMatchObject({
+      createdBy: to.id,
+      roomIds: [to.roomId],
+    });
+    expect(await saved()).toEqual([{ roomId: to.roomId, createdBy: to.id }]);
+  });
+
+  it("이관받은 회원이 탈퇴하면 대기 중이거나 이미 시작된 작업도 저장하지 않는다", async () => {
+    const { repo, task, matches, migrate, saved, to } =
+      await pendingExtraction();
+    await migrate();
+    const started = await repo.resolveTask(task);
+    if (!started) throw new Error("이관된 작업 누락");
+    await db
+      .update(users)
+      .set({ deletedAt: new Date() })
+      .where(eq(users.id, to.id));
+    expect(await repo.resolveTask(task)).toBeUndefined();
+    expect(await repo.save(started, matches)).toBeUndefined();
+    expect(await saved()).toEqual([]);
   });
 });

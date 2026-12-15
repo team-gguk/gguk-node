@@ -16,6 +16,10 @@ import { resolveDbSchema } from "./db.env";
  */
 const IDLE_TIMEOUT_SECONDS = 30;
 
+export type DatabaseTransaction = Parameters<
+  Parameters<DatabaseService["db"]["transaction"]>[0]
+>[0];
+
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
   private readonly client: ReturnType<typeof postgres>;

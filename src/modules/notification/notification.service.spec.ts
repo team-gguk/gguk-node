@@ -11,9 +11,11 @@ const input = {
 
 function makeService(repository: Record<string, unknown> = {}) {
   const repo = {
-    record: mock(
-      (): Promise<{ id: string } | null> => Promise.resolve({ id: "n1" }),
-    ),
+    record: mock(async () => ({ id: "n1" })),
+    findStoredPush: mock(async () => ({
+      tokens: ["token-1", "token-2"],
+      payload: input.payload,
+    })),
     findPushTokens: mock(() => Promise.resolve(["token-1", "token-2"])),
     ...repository,
   };
@@ -51,6 +53,26 @@ describe("NotificationService.recordAndNotify", () => {
     expect(sendToTokens).not.toHaveBeenCalled();
   });
 
+  it("이관 직전에 생성된 알림은 저장된 회원과 회원 핀으로 보낸다", async () => {
+    const payload = { placeId: "place", pinId: "member-pin" };
+    const { service, findStoredPush, sendToTokens } = makeService({
+      findStoredPush: mock(async () => ({ tokens: ["member-token"], payload })),
+    });
+    await service.recordAndNotify({
+      ...input,
+      type: "PIN_DUPLICATED",
+      recipientId: "guest",
+      payload: { ...payload, pinId: "guest-pin" },
+    });
+    expect(findStoredPush).toHaveBeenCalledWith("n1");
+    expect(sendToTokens).toHaveBeenCalledWith(
+      ["member-token"],
+      expect.objectContaining({
+        data: { type: "PIN_DUPLICATED", ...payload },
+      }),
+    );
+  });
+
   it("inbox: false면 기록하지 않고 발송만 한다 (FR-019 대표 알림)", async () => {
     const { service, record, sendToTokens } = makeService();
 
@@ -62,7 +84,7 @@ describe("NotificationService.recordAndNotify", () => {
 
   it.each([
     ["record", "NOTIFICATION_RECORD_FAILED"],
-    ["findPushTokens", "NOTIFICATION_PUSH_FAILED"],
+    ["findStoredPush", "NOTIFICATION_PUSH_FAILED"],
   ])("%s가 실패해도 던지지 않고 보고만 한다", async (method, errorCode) => {
     const error = new Error("db down");
     const { service, sendToTokens, report } = makeService({

@@ -8,6 +8,11 @@ export type UserProfileRow = {
   createdAt: Date;
 };
 
+/** 구버전 앱은 세션 ID 대신 인증 시점의 프로필 ID로 계정 변경을 확인한다. */
+export type PushTokenTarget =
+  | { authUid: string; sid: string }
+  | { authUid: string; legacyUserId: string };
+
 export type CreateUserInput = {
   authUid: string;
   nickname: string;

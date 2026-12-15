@@ -22,16 +22,6 @@ export class InvitationService {
     userId: string,
     roomId: string,
   ): Promise<InvitationCodeResponse> {
-    await this.requireSharedRoom(roomId);
-    await this.requireMembership(roomId, userId);
-
-    const existing =
-      await this.invitationRepository.findActiveInvitationByMember(
-        roomId,
-        userId,
-      );
-    if (existing) return existing;
-
     return this.invitationRepository.createInvitation(roomId, userId);
   }
 
@@ -87,13 +77,13 @@ export class InvitationService {
 
     this.assertNotPersonal(invitation.roomType);
 
-    const membership = await this.invitationRepository.findActiveMembership(
+    const joined = await this.invitationRepository.addMember(
       roomId,
       userId,
+      inviteCode,
     );
-    if (membership) return;
-
-    await this.invitationRepository.addMember(roomId, userId);
+    if (joined === undefined) throw this.invitationNotFound();
+    if (!joined) return;
     try {
       await this.notifyJoined(roomId, invitation.name, userId, nickname);
     } catch (error) {
@@ -133,47 +123,16 @@ export class InvitationService {
     const invitation =
       await this.invitationRepository.findActiveInvitationByCode(code);
 
-    if (!invitation) {
-      throw new AppException(
-        "INVITATION_NOT_FOUND",
-        "초대를 찾을 수 없습니다.",
-        HttpStatus.NOT_FOUND,
-      );
-    }
-
+    if (!invitation) throw this.invitationNotFound();
     return invitation;
   }
 
-  private async requireSharedRoom(roomId: string): Promise<void> {
-    const room = await this.invitationRepository.findActiveRoom(roomId);
-
-    if (!room) {
-      throw new AppException(
-        "ROOM_NOT_FOUND",
-        "방을 찾을 수 없습니다.",
-        HttpStatus.NOT_FOUND,
-      );
-    }
-
-    this.assertNotPersonal(room.type);
-  }
-
-  private async requireMembership(
-    roomId: string,
-    userId: string,
-  ): Promise<void> {
-    const membership = await this.invitationRepository.findActiveMembership(
-      roomId,
-      userId,
+  private invitationNotFound() {
+    return new AppException(
+      "INVITATION_NOT_FOUND",
+      "초대를 찾을 수 없습니다.",
+      HttpStatus.NOT_FOUND,
     );
-
-    if (!membership) {
-      throw new AppException(
-        "NOT_ROOM_MEMBER",
-        "방의 멤버가 아닙니다.",
-        HttpStatus.FORBIDDEN,
-      );
-    }
   }
 
   private assertNotPersonal(roomType: RoomType): void {

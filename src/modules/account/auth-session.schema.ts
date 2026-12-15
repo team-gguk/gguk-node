@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import {
   index,
   integer,
@@ -34,3 +34,12 @@ export const authSessions = pgTable(
  */
 export const legacySessionId = (authUid: string) =>
   sql<string>`md5(${authUid}::text)::uuid`;
+
+/** 꾹 access 토큰의 소유자와 세션이 일치하고 아직 만료되지 않은 경우만 허용한다. */
+export function activeSession(authUid: string, sid: string) {
+  return and(
+    eq(authSessions.id, sid),
+    eq(authSessions.authUid, authUid),
+    gt(authSessions.expiresAt, sql`now()`),
+  );
+}

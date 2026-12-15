@@ -107,7 +107,11 @@ export class CommentService {
       );
     }
 
-    const deleted = await this.commentRepository.softDelete(commentId);
+    const deleted = await this.commentRepository.softDelete(
+      pinId,
+      commentId,
+      user.id,
+    );
     if (!deleted) {
       throw new AppException(
         "COMMENT_NOT_FOUND",

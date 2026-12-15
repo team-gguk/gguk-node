@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { AppModule } from "../../../src/app.module";
 import { DatabaseService } from "../../../src/infrastructures/db/database.service";
 import { authSessions } from "../../../src/modules/account/auth-session.schema";
+import { SessionService } from "../../../src/modules/account/session.service";
 import { userIdentities } from "../../../src/modules/account/user-identity.schema";
 import { authHeaders, withFakeTokenVerifier } from "../../auth";
 import { startApp } from "../../start-app";
@@ -40,6 +41,23 @@ afterAll(async () => {
 });
 
 describe("유저 등록", () => {
+  it("폐기된 세션의 access 토큰으로는 프로필을 만들 수 없다", async () => {
+    const sessions = app.get(SessionService);
+    const uid = randomUUID();
+    const pair = await sessions.issue(uid);
+    await sessions.revoke(pair.refreshToken.split(".")[0]);
+    const response = await fetch(`${baseUrl}/api/v1/users`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        authorization: `Bearer ${pair.accessToken}`,
+      },
+      body: JSON.stringify({ nickname: "꾹이", avatar: { color: "red" } }),
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ errorCode: "UNAUTHORIZED" });
+  });
+
   it("등록에 성공하면 프로필을 반환한다 (개인방은 응답에 미포함)", async () => {
     const response = await register(authUid, {
       nickname: "꾹이",

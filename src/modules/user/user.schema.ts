@@ -1,5 +1,6 @@
 import { isNull } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   jsonb,
   pgTable,
   text,
@@ -27,6 +28,8 @@ export const users = pgTable(
     nickname: varchar({ length: 15 }).notNull(),
     // 프로필 아바타 객체. 확장 필드를 수용하도록 jsonb로 보관합니다.
     avatar: jsonb().$type<UserAvatar>(),
+    // 이관 전에 큐에 들어간 핀 저장 작업에만 사용한다. 탈퇴한 계정은 연결하지 않는다.
+    mergedIntoId: uuid().references((): AnyPgColumn => users.id),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp({ withTimezone: true })
       .defaultNow()

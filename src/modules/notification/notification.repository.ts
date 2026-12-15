@@ -1,12 +1,15 @@
 import { Injectable } from "@nestjs/common";
 import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
+import type { DatabaseTransaction } from "../../infrastructures/db/database.service";
 import { authSessions } from "../account/auth-session.schema";
 import { pins } from "../pin/pin.schema";
 import { pinComments } from "../pin/pin-comment.schema";
 import { places } from "../place/place.schema";
+import { rooms } from "../room/room.schema";
 import { roomMembers } from "../room/room-member.schema";
 import { users } from "../user/user.schema";
+import { resolveTaskUserId } from "../user/user.transaction";
 import {
   type NotificationPayload,
   type NotificationType,
@@ -35,19 +38,72 @@ export type RecordNotificationInput = {
 @Injectable()
 export class NotificationRepository extends BaseRepository {
   async record(input: RecordNotificationInput): Promise<{ id: string } | null> {
-    const [row] = await this.db
-      .insert(notifications)
-      .values(input)
-      .onConflictDoNothing({
-        target: [notifications.recipientId, notifications.key],
-        where: and(
-          isNotNull(notifications.key),
-          isNull(notifications.deletedAt),
-        ),
-      })
-      .returning({ id: notifications.id });
+    return this.db.transaction(async (tx) => {
+      const recipientId = await resolveTaskUserId(tx, input.recipientId);
+      if (!recipientId) return null;
+      const payload =
+        input.payload &&
+        "pinId" in input.payload &&
+        recipientId !== input.recipientId
+          ? await this.remapPin(
+              tx,
+              input.payload,
+              input.recipientId,
+              recipientId,
+            )
+          : input.payload;
+      const [row] = await tx
+        .insert(notifications)
+        .values({ ...input, recipientId, payload })
+        .onConflictDoNothing({
+          target: [notifications.recipientId, notifications.key],
+          where: and(
+            isNotNull(notifications.key),
+            isNull(notifications.deletedAt),
+          ),
+        })
+        .returning({ id: notifications.id });
 
-    return row ?? null;
+      return row ?? null;
+    });
+  }
+
+  /** 핀 저장과 알림 기록 사이에 개인방 중복 핀이 합쳐졌으면 회원 핀으로 연결한다. */
+  private async remapPin(
+    tx: DatabaseTransaction,
+    payload: { pinId: string; placeId: string },
+    guestId: string,
+    memberId: string,
+  ) {
+    const [previous] = await tx
+      .select({ id: pins.id })
+      .from(pins)
+      .innerJoin(rooms, eq(rooms.id, pins.roomId))
+      .where(
+        and(
+          eq(pins.id, payload.pinId),
+          eq(pins.placeId, payload.placeId),
+          isNotNull(pins.deletedAt),
+          eq(rooms.ownerId, guestId),
+          eq(rooms.type, "personal"),
+          isNotNull(rooms.deletedAt),
+        ),
+      );
+    if (!previous) return payload;
+    const [current] = await tx
+      .select({ pinId: pins.id, placeId: pins.placeId })
+      .from(pins)
+      .innerJoin(rooms, eq(rooms.id, pins.roomId))
+      .where(
+        and(
+          eq(rooms.ownerId, memberId),
+          eq(rooms.type, "personal"),
+          isNull(rooms.deletedAt),
+          eq(pins.placeId, payload.placeId),
+          isNull(pins.deletedAt),
+        ),
+      );
+    return current ?? payload;
   }
 
   async findTopCommentedPlacePerUser(): Promise<TopCommentedPlace[]> {
@@ -118,7 +174,32 @@ export class NotificationRepository extends BaseRepository {
       .where(eq(ranked.rank, 1));
   }
 
-  /** 만료된 세션을 뺀 모든 기기의 토큰을 중복 없이 돌려준다. */
+  /** 알림 저장 직후 이관돼도 현재 수신자의 토큰과 상세 링크를 같은 시점 기준으로 읽는다. */
+  async findStoredPush(notificationId: string) {
+    const rows = await this.db
+      .selectDistinct({
+        token: authSessions.fcmToken,
+        payload: notifications.payload,
+      })
+      .from(notifications)
+      .innerJoin(users, eq(users.id, notifications.recipientId))
+      .innerJoin(authSessions, eq(authSessions.authUid, users.authUid))
+      .where(
+        and(
+          eq(notifications.id, notificationId),
+          isNull(notifications.deletedAt),
+          isNull(users.deletedAt),
+          isNotNull(authSessions.fcmToken),
+          gt(authSessions.expiresAt, sql`now()`),
+        ),
+      );
+    return {
+      tokens: rows.map(({ token }) => token).filter((token) => token !== null),
+      payload: rows[0]?.payload,
+    };
+  }
+
+  /** 알림함에 남기지 않는 푸시도 만료된 세션을 빼고 중복 없이 돌려준다. */
   async findPushTokens(userId: string): Promise<string[]> {
     const rows = await this.db
       .selectDistinct({ token: authSessions.fcmToken })

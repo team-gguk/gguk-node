@@ -7,7 +7,11 @@ import {
 } from "../room/room.constant";
 import type { RegisterUserRequest, UpdateProfileRequest } from "./user.dto";
 import { UserRepository } from "./user.repository";
-import type { UserProfileResponse, UserProfileRow } from "./user.type";
+import type {
+  PushTokenTarget,
+  UserProfileResponse,
+  UserProfileRow,
+} from "./user.type";
 
 @Injectable()
 export class UserService {
@@ -21,6 +25,7 @@ export class UserService {
   async register(
     authUid: string,
     input: RegisterUserRequest,
+    sid: string | null,
   ): Promise<UserProfileResponse> {
     try {
       const user = await this.userRepository.createWithPersonalRoom(
@@ -33,6 +38,7 @@ export class UserService {
           name: PERSONAL_ROOM_NAME,
           color: PERSONAL_ROOM_DEFAULT_COLOR,
         },
+        sid,
       );
       if (!user) {
         throw new Error("유저 등록에 실패했습니다.");
@@ -87,11 +93,7 @@ export class UserService {
     return { ...profile, identities };
   }
 
-  updatePushToken(
-    authUid: string,
-    sessionId: string | null,
-    token: string,
-  ): Promise<void> {
-    return this.userRepository.updatePushToken(authUid, sessionId, token);
+  updatePushToken(target: PushTokenTarget, token: string): Promise<void> {
+    return this.userRepository.updatePushToken(target, token);
   }
 }

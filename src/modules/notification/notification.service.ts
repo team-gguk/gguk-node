@@ -23,17 +23,25 @@ export class NotificationService {
   ): Promise<void> {
     let errorCode = "NOTIFICATION_RECORD_FAILED";
     try {
-      if (inbox && !(await this.notificationRepository.record(input))) return;
+      const saved = inbox
+        ? await this.notificationRepository.record(input)
+        : null;
+      if (inbox && !saved) return;
 
       errorCode = "NOTIFICATION_PUSH_FAILED";
-      const tokens = await this.notificationRepository.findPushTokens(
-        input.recipientId,
-      );
+      const { tokens, payload } = saved
+        ? await this.notificationRepository.findStoredPush(saved.id)
+        : {
+            tokens: await this.notificationRepository.findPushTokens(
+              input.recipientId,
+            ),
+            payload: input.payload,
+          };
       await this.messagingService.sendToTokens(tokens, {
         title: input.targetName,
         body: input.typeLabel,
         imageUrl: input.thumbnailUrl,
-        data: { type: input.type, ...input.payload },
+        data: { type: input.type, ...payload },
       });
     } catch (error) {
       this.reporter.report(error as Error, { errorCode });

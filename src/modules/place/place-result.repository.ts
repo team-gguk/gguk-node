@@ -1,23 +1,32 @@
 import { HttpStatus, Injectable } from "@nestjs/common";
-import { and, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  sql,
+} from "drizzle-orm";
 import { AppException } from "../../common/exceptions/app.exception";
 import type { PinExtractionTask } from "../../common/tasks/pin-extraction-task.dto";
-import { DatabaseService } from "../../infrastructures/db/database.service";
+import {
+  DatabaseService,
+  type DatabaseTransaction,
+} from "../../infrastructures/db/database.service";
 import { pins } from "../pin/pin.schema";
 import { rooms } from "../room/room.schema";
-import { roomMembers } from "../room/room-member.schema";
+import { lockMemberRooms } from "../room/room.transaction";
 import { placeSources } from "../source/place-source.schema";
 import { sources } from "../source/source.schema";
-import { users } from "../user/user.schema";
+import { resolveTaskUserId } from "../user/user.transaction";
 import { places } from "./place.schema";
 import type { DuplicatedPlace, PlaceMatch } from "./place.type";
 import { classifyPlaceCategory } from "./place.util";
 
-type TransactionClient = Parameters<
-  Parameters<DatabaseService["db"]["transaction"]>[0]
->[0];
-
 export type PlaceSaveResult = {
+  readonly task: PinExtractionTask;
   readonly retryableFailures: number;
   readonly persistedPlaces: number;
   readonly duplicatedPlaces: DuplicatedPlace[];
@@ -28,53 +37,75 @@ export type PlaceSaveResult = {
 export class PlaceResultRepository {
   constructor(private readonly databaseService: DatabaseService) {}
 
-  /**
-   * 작업이 여전히 유효한 대상에게 향하는지 확인.
-   *
-   * TOCTOU 방어: enqueue 시점과 저장 시점 사이(수 분)에 사용자가 방을 나갔을 수 있음.
-   * source/user 존재 여부를 확인하고, createdBy가 여전히 각 roomId의 활성 멤버인지도
-   * 함께 검증해서 더 이상 멤버가 아닌 사용자의 핀이 저장되는 것을 차단.
-   */
-  async activeRoomIdsForTask(task: PinExtractionTask): Promise<string[]> {
-    const [source, user] = await Promise.all([
-      this.databaseService.db
-        .select({ id: sources.id })
-        .from(sources)
-        .where(
-          and(
-            eq(sources.id, task.sourceId),
-            eq(sources.type, "instagram"),
-            isNull(sources.deletedAt),
-          ),
-        )
-        .limit(1),
-      this.databaseService.db
-        .select({ id: users.id })
-        .from(users)
-        .where(and(eq(users.id, task.createdBy), isNull(users.deletedAt)))
-        .limit(1),
-    ]);
-    if (source.length === 0 || user.length === 0) return [];
+  resolveTask(task: PinExtractionTask) {
+    return this.databaseService.db.transaction((tx) =>
+      this.resolveTarget(tx, task),
+    );
+  }
 
-    const activeRooms = await this.databaseService.db
-      .select({ roomId: rooms.id })
-      .from(rooms)
-      .innerJoin(
-        roomMembers,
+  /** 추출 중에도 이관·탈퇴가 가능하다. 저장 시에는 같은 트랜잭션에서 대상과 멤버십을 다시 확인한다. */
+  private async resolveTarget(
+    tx: DatabaseTransaction,
+    task: PinExtractionTask,
+  ): Promise<PinExtractionTask | undefined> {
+    const [source] = await tx
+      .select({ id: sources.id })
+      .from(sources)
+      .where(
         and(
-          eq(roomMembers.roomId, rooms.id),
-          eq(roomMembers.userId, task.createdBy),
-          isNull(roomMembers.deletedAt),
+          eq(sources.id, task.sourceId),
+          eq(sources.type, "instagram"),
+          isNull(sources.deletedAt),
         ),
-      )
-      .where(and(inArray(rooms.id, task.roomIds), isNull(rooms.deletedAt)));
-    return activeRooms.map((room) => room.roomId);
+      );
+    if (!source) return;
+    const createdBy = await resolveTaskUserId(tx, task.createdBy);
+    if (!createdBy) return;
+    const targets =
+      createdBy === task.createdBy
+        ? task.roomIds
+        : await this.remapPersonalRoom(tx, task, createdBy);
+    const roomIds = await lockMemberRooms(tx, createdBy, targets);
+    if (roomIds.length === 0) return;
+    return { ...task, createdBy, roomIds };
+  }
+
+  /** 이관으로 닫힌 게스트 개인방만 바꾼다. 공동방은 기존 ID로 현재 멤버십을 확인한다. */
+  private async remapPersonalRoom(
+    tx: DatabaseTransaction,
+    task: PinExtractionTask,
+    memberId: string,
+  ) {
+    const [previous] = await tx
+      .select({ id: rooms.id })
+      .from(rooms)
+      .where(
+        and(
+          eq(rooms.ownerId, task.createdBy),
+          eq(rooms.type, "personal"),
+          isNotNull(rooms.deletedAt),
+          inArray(rooms.id, task.roomIds),
+        ),
+      );
+    if (!previous) return task.roomIds;
+    const [current] = await tx
+      .select({ id: rooms.id })
+      .from(rooms)
+      .where(
+        and(
+          eq(rooms.ownerId, memberId),
+          eq(rooms.type, "personal"),
+          isNull(rooms.deletedAt),
+        ),
+      );
+    if (!current) return task.roomIds;
+    return task.roomIds.map((id) => (id === previous.id ? current.id : id));
   }
 
   async save(
-    task: PinExtractionTask,
+    request: PinExtractionTask,
     matches: PlaceMatch[],
-  ): Promise<PlaceSaveResult> {
+  ): Promise<PlaceSaveResult | undefined> {
     // retryable을 명시한 AppException은 그 값을 그대로 따르고, 명시하지 않았으면
     // 5xx만 재시도 가능으로 본다(AppException 기본 규칙과 동일). geocoder가 모든
     // 실패를 502로 뭉뚱그려도 retryable: false를 명시한 영구 실패(파싱 오류 등)는
@@ -108,12 +139,17 @@ export class PlaceResultRepository {
       ).values(),
     ];
 
-    if (uniquePlaces.length === 0) {
-      return { retryableFailures, persistedPlaces: 0, duplicatedPlaces: [] };
-    }
-
-    let duplicatedPlaces: DuplicatedPlace[] = [];
-    await this.databaseService.db.transaction(async (tx) => {
+    return this.databaseService.db.transaction(async (tx) => {
+      const task = await this.resolveTarget(tx, request);
+      if (!task) return;
+      if (uniquePlaces.length === 0) {
+        return {
+          task,
+          retryableFailures,
+          persistedPlaces: 0,
+          duplicatedPlaces: [],
+        };
+      }
       // Batch insert places (N+1 방지)
       const insertedPlaces = await tx
         .insert(places)
@@ -183,7 +219,11 @@ export class PlaceResultRepository {
         });
 
       // 핀을 넣기 전에 읽어야 한다. insert 후엔 재배달분과 구분되지 않는다.
-      duplicatedPlaces = await this.findDuplicated(tx, task, insertedPlaces);
+      const duplicatedPlaces = await this.findDuplicated(
+        tx,
+        task,
+        insertedPlaces,
+      );
 
       // Batch insert pins
       await tx
@@ -216,17 +256,17 @@ export class PlaceResultRepository {
             images: sql`coalesce(${pins.images}, excluded.images)`,
           },
         });
+      return {
+        task,
+        retryableFailures,
+        persistedPlaces: uniquePlaces.length,
+        duplicatedPlaces,
+      };
     });
-
-    return {
-      retryableFailures,
-      persistedPlaces: uniquePlaces.length,
-      duplicatedPlaces,
-    };
   }
 
   private async findDuplicated(
-    tx: TransactionClient,
+    tx: DatabaseTransaction,
     task: PinExtractionTask,
     insertedPlaces: { id: string }[],
   ): Promise<DuplicatedPlace[]> {

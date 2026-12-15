@@ -2,7 +2,15 @@ import { Injectable } from "@nestjs/common";
 import { and, eq, isNull } from "drizzle-orm";
 import { invalidToken } from "../../infrastructures/auth/token-verifier";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
-import { authSessions, legacySessionId } from "../account/auth-session.schema";
+import {
+  ensureActiveSession,
+  lockAccount,
+} from "../account/account.transaction";
+import {
+  activeSession,
+  authSessions,
+  legacySessionId,
+} from "../account/auth-session.schema";
 import { userIdentities } from "../account/user-identity.schema";
 import { rooms } from "../room/room.schema";
 import { roomMembers } from "../room/room-member.schema";
@@ -10,6 +18,7 @@ import { users } from "./user.schema";
 import type {
   CreateUserInput,
   PersonalRoomInput,
+  PushTokenTarget,
   UpdateProfileInput,
   UserProfileRow,
 } from "./user.type";
@@ -39,8 +48,13 @@ export class UserRepository extends BaseRepository {
   async createWithPersonalRoom(
     user: CreateUserInput,
     personalRoom: PersonalRoomInput,
+    sid: string | null,
   ): Promise<UserProfileRow | undefined> {
     return await this.db.transaction(async (tx) => {
+      // 이관·탈퇴를 기다린 요청이 폐기된 세션으로 프로필을 다시 만들지 않도록 한다.
+      await lockAccount(tx, user.authUid);
+      // 구버전 앱의 프로필 등록은 Firebase 인증만으로도 가능하다.
+      if (sid !== null) await ensureActiveSession(tx, user.authUid, sid);
       const [created] = await tx
         .insert(users)
         .values(user)
@@ -104,23 +118,36 @@ export class UserRepository extends BaseRepository {
     return row;
   }
 
-  async updatePushToken(
-    authUid: string,
-    sessionId: string | null,
-    token: string,
-  ): Promise<void> {
+  async updatePushToken(target: PushTokenTarget, token: string): Promise<void> {
+    const { authUid } = target;
     await this.db.transaction(async (tx) => {
+      if ("legacyUserId" in target) {
+        // 인증 직후 이관·탈퇴가 완료됐다면 이전 프로필의 푸시 전용 세션을 되살리지 않는다.
+        await lockAccount(tx, authUid);
+        const [user] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(
+            and(
+              eq(users.id, target.legacyUserId),
+              eq(users.authUid, authUid),
+              isNull(users.deletedAt),
+            ),
+          )
+          .for("share");
+        if (!user) throw invalidToken();
+      }
       // 같은 기기가 이전에 쓰던 계정이나 세션에서 토큰을 회수한다.
       await tx
         .update(authSessions)
         .set({ fcmToken: null })
         .where(eq(authSessions.fcmToken, token));
 
-      if (sessionId) {
+      if ("sid" in target) {
         const [session] = await tx
           .update(authSessions)
           .set({ fcmToken: token })
-          .where(eq(authSessions.id, sessionId))
+          .where(activeSession(authUid, target.sid))
           .returning({ id: authSessions.id });
         // 세션이 없으면(로그아웃으로 지워짐) 예외로 트랜잭션을 롤백해서 위의 회수도 취소한다.
         if (!session) throw invalidToken();
