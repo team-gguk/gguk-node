@@ -120,6 +120,13 @@
       "when": 1797104810036,
       "tag": "0016_guest_pin_task_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797342159505,
+      "tag": "0017_auth_session_app_version",
+      "breakpoints": true
     }
   ]
 }

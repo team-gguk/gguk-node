@@ -18,6 +18,7 @@ import { users } from "./user.schema";
 import type {
   CreateUserInput,
   PersonalRoomInput,
+  PushTokenInput,
   PushTokenTarget,
   UpdateProfileInput,
   UserProfileRow,
@@ -118,7 +119,11 @@ export class UserRepository extends BaseRepository {
     return row;
   }
 
-  async updatePushToken(target: PushTokenTarget, token: string): Promise<void> {
+  async updatePushToken(
+    target: PushTokenTarget,
+    input: PushTokenInput,
+  ): Promise<void> {
+    const { token, appVersion, platform } = input;
     const { authUid } = target;
     await this.db.transaction(async (tx) => {
       if ("legacyUserId" in target) {
@@ -146,7 +151,7 @@ export class UserRepository extends BaseRepository {
       if ("sid" in target) {
         const [session] = await tx
           .update(authSessions)
-          .set({ fcmToken: token })
+          .set({ fcmToken: token, appVersion, platform })
           .where(activeSession(authUid, target.sid))
           .returning({ id: authSessions.id });
         // 세션이 없으면(로그아웃으로 지워짐) 예외로 트랜잭션을 롤백해서 위의 회수도 취소한다.
@@ -159,11 +164,13 @@ export class UserRepository extends BaseRepository {
           id: legacySessionId(authUid),
           authUid,
           fcmToken: token,
+          appVersion,
+          platform,
           expiresAt: new Date("9999-12-31"),
         })
         .onConflictDoUpdate({
           target: authSessions.id,
-          set: { fcmToken: token },
+          set: { fcmToken: token, appVersion, platform },
         });
     });
   }
