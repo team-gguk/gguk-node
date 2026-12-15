@@ -1,11 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  NotImplementedException,
-  Param,
-  Post,
-} from "@nestjs/common";
+import { Body, Controller, Delete, Param, Post } from "@nestjs/common";
 import {
   ApiBody,
   ApiOperation,
@@ -151,16 +144,24 @@ export class AccountController {
   }
 
   @Delete()
-  // 프로필을 만들기 전 계정도 탈퇴할 수 있도록 토큰만 검증한다.
+  // 프로필을 만들기 전 계정도 탈퇴할 수 있다.
   @RequireAuthUid()
   @ApiOperation({
     summary: "회원 탈퇴",
     description:
-      "계정을 탈퇴 처리하고, 모든 기기의 세션과 푸시 등록, 소셜 연결을 해제한다. " +
-      "방장으로 있는 공동방은 가장 먼저 들어온 멤버에게 넘기고, 혼자 남은 방은 삭제한다. " +
+      "활성 꾹 세션이 있으면 프로필 등록 전에도 탈퇴할 수 있다. " +
+      "모든 기기의 세션과 푸시 등록, 소셜 연결을 해제한다. " +
+      "개인방과 혼자 남은 공동방은 삭제한다. 방장으로 있는 공동방은 가장 먼저 들어온 멤버에게 넘긴다. " +
+      "공동방에 남긴 핀과 코멘트는 유지하고, 본인이 발급한 초대 링크는 만료한다. " +
       "같은 소셜 계정으로 다시 로그인하면 새 계정이 된다.",
   })
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
+  @ApiResponse({
+    status: 403,
+    description:
+      "Firebase 토큰은 POST /auth/guest에서 꾹 토큰으로 교환한다 (GGUK_SESSION_REQUIRED).",
+    schema: errorApiSchema("GGUK_SESSION_REQUIRED"),
+  })
   @ApiResponse({
     status: 502,
     description:
@@ -168,7 +169,7 @@ export class AccountController {
       "탈퇴는 처리되지 않았으므로 다시 시도한다.",
     schema: errorApiSchema("PROVIDER_UNAVAILABLE"),
   })
-  withdraw(@AuthUid() _authUid: string): never {
-    throw new NotImplementedException();
+  withdraw(@AuthUid() authUid: string, @SessionId() sid: string | null) {
+    return this.identities.withdraw(authUid, sid);
   }
 }
