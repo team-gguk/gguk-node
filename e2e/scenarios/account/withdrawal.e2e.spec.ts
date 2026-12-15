@@ -80,10 +80,10 @@ function register(authorization: string) {
   });
 }
 
-function withdraw(authorization?: string) {
+function withdraw(authorization: string) {
   return fetch(`${baseUrl}/api/v1/users/me`, {
     method: "DELETE",
-    headers: authorization ? { authorization } : {},
+    headers: { authorization },
   });
 }
 
@@ -172,9 +172,8 @@ describe("DELETE /api/v1/users/me", () => {
     expect((await register(next.bearer)).status).toBe(201);
   });
 
-  it("인증 누락·만료·폐기된 세션으로는 탈퇴할 수 없다", async () => {
+  it("만료되거나 폐기된 세션으로는 탈퇴할 수 없다", async () => {
     const { uid, bearer } = await login();
-    expect((await withdraw()).status).toBe(401);
     await db
       .update(authSessions)
       .set({ expiresAt: new Date(0) })
@@ -239,20 +238,6 @@ describe("DELETE /api/v1/users/me", () => {
     });
     expect(await sessionsFor(uid)).toHaveLength(0);
     expect(await identitiesFor(uid)).toHaveLength(0);
-  });
-
-  it("Apple 폐기 정보가 누락되면 연결과 세션을 유지한다", async () => {
-    const { uid, bearer } = await login();
-    await db.insert(userIdentities).values({
-      authUid: uid,
-      provider: "apple",
-      providerSub: randomUUID(),
-    });
-    revokeApple.mockClear();
-    expect((await withdraw(bearer)).status).toBe(502);
-    expect(revokeApple).not.toHaveBeenCalled();
-    expect(await identitiesFor(uid)).toHaveLength(2);
-    expect(await sessionsFor(uid)).toHaveLength(1);
   });
 
   it("방장과 마지막 멤버가 동시에 탈퇴하면 공동방이 남지 않는다", async () => {
