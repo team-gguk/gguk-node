@@ -20,6 +20,7 @@ import type {
   RoomRow,
   RoomSummaryResponse,
 } from "./room.type";
+import { assertRoomAccess, type RoomUser } from "./room-access";
 
 @Injectable()
 export class RoomService {
@@ -27,10 +28,11 @@ export class RoomService {
 
   /** 공동방 생성. 생성자가 방장이 되고 본인 멤버십도 함께 등록된다. */
   async createRoom(
-    userId: string,
+    user: RoomUser,
     input: CreateRoomRequest,
   ): Promise<RoomResponse> {
-    return await this.roomRepository.createSharedRoom(userId, {
+    assertRoomAccess(user, "shared");
+    return await this.roomRepository.createSharedRoom(user.id, {
       name: input.name,
       description: input.description ?? null,
       // QA 스펙 FR-006/TS-007: 색상 미선택 시 회색 적용.
@@ -40,11 +42,11 @@ export class RoomService {
 
   /** 내가 속한 방 목록. 나간 방(멤버십 soft delete)은 제외한다. */
   async listRooms(
-    userId: string,
+    user: RoomUser,
     query: ListRoomsQuery,
   ): Promise<RoomSummaryResponse[]> {
     const joinedRooms =
-      await this.roomRepository.listJoinedRoomsWithCounts(userId);
+      await this.roomRepository.listJoinedRoomsWithCounts(user);
     if (joinedRooms.length === 0) {
       return [];
     }
@@ -99,39 +101,45 @@ export class RoomService {
   }
 
   async getRoomDetail(
-    userId: string,
+    user: RoomUser,
     roomId: string,
   ): Promise<RoomDetailResponse> {
     const { isMember, ...room } = await this.findActiveRoomForUser(
       roomId,
-      userId,
+      user.id,
     );
     if (!isMember) {
       throw this.notRoomMember();
     }
+    assertRoomAccess(user, room.type);
     return room;
   }
 
   /** 방 편집. 방장만 가능하며, 개인방은 편집 대상이 아니다(기획 확정). */
   async updateRoom(
-    userId: string,
+    user: RoomUser,
     roomId: string,
     input: UpdateRoomRequest,
   ): Promise<RoomResponse> {
     const room = await this.findActiveRoom(roomId);
-    this.assertOwner(room, userId);
+    assertRoomAccess(user, room.type);
+    this.assertOwner(room, user.id);
     this.assertNotPersonal(room);
 
-    const updated = await this.roomRepository.updateActiveById(roomId, userId, {
-      ...(input.name !== undefined && { name: input.name }),
-      ...(input.description !== undefined && {
-        description: input.description,
-      }),
-      ...(input.color !== undefined && { color: input.color }),
-    });
+    const updated = await this.roomRepository.updateActiveById(
+      roomId,
+      user.id,
+      {
+        ...(input.name !== undefined && { name: input.name }),
+        ...(input.description !== undefined && {
+          description: input.description,
+        }),
+        ...(input.color !== undefined && { color: input.color }),
+      },
+    );
     if (!updated) {
       // 조회 직후 방장이 바뀌었거나 방이 닫힌 경우를 구분한다.
-      this.assertOwner(await this.findActiveRoom(roomId), userId);
+      this.assertOwner(await this.findActiveRoom(roomId), user.id);
       throw this.roomNotFound();
     }
     return updated;
@@ -139,17 +147,18 @@ export class RoomService {
 
   /** 방장 위임. 방장이 방을 나가려면 먼저 이 API로 위임해야 한다. */
   async transferOwner(
-    userId: string,
+    user: RoomUser,
     roomId: string,
     input: TransferOwnerRequest,
   ): Promise<void> {
     const room = await this.findActiveRoom(roomId);
-    this.assertOwner(room, userId);
+    assertRoomAccess(user, room.type);
+    this.assertOwner(room, user.id);
     this.assertNotPersonal(room);
 
     const transferred = await this.roomRepository.transferOwnerToMember(
       roomId,
-      userId,
+      user.id,
       input.nextOwnerId,
     );
     if (!transferred) {
@@ -167,16 +176,17 @@ export class RoomService {
    * - 방장 + 다른 멤버 존재: 409 (위임 선행 필요)
    * - 방장 + 마지막 멤버: 나가기 + 방 soft delete
    */
-  async leaveRoom(userId: string, roomId: string): Promise<void> {
-    const room = await this.findActiveRoomForUser(roomId, userId);
+  async leaveRoom(user: RoomUser, roomId: string): Promise<void> {
+    const room = await this.findActiveRoomForUser(roomId, user.id);
     if (!room.isMember) {
       throw this.notRoomMember();
     }
     this.assertNotPersonal(room);
+    assertRoomAccess(user, room.type);
 
     const left = await this.roomRepository.leaveSharedRoom(
       roomId,
-      userId,
+      user.id,
       new Date(),
     );
     if (!left) {
@@ -190,7 +200,7 @@ export class RoomService {
 
   /** 방 멤버 목록. 방장 위임 대상 선택 모달용. */
   async listMembers(
-    userId: string,
+    user: RoomUser,
     roomId: string,
   ): Promise<RoomMemberResponse[]> {
     const rows = await this.roomRepository.listMembersWithRole([roomId]);
@@ -198,9 +208,10 @@ export class RoomService {
     if (rows.length === 0) {
       throw this.roomNotFound();
     }
-    if (!rows.some((row) => row.userId === userId)) {
+    if (!rows.some((row) => row.userId === user.id)) {
       throw this.notRoomMember();
     }
+    assertRoomAccess(user, rows[0].roomType);
     return rows.map(toMemberResponse);
   }
 
@@ -263,9 +274,10 @@ export class RoomService {
   }
 }
 
-/** 그룹핑용 roomId를 떼면 곧 응답 형태다. */
+/** 방별 그룹핑과 권한 확인용 필드는 멤버 응답에서 제외한다. */
 function toMemberResponse({
   roomId: _roomId,
+  roomType: _roomType,
   ...member
 }: MemberWithRoomRow): RoomMemberResponse {
   return member;

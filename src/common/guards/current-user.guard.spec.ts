@@ -46,7 +46,10 @@ describe("CurrentUserGuard", () => {
     await expect(guard.canActivate(context)).resolves.toBe(true);
 
     const request = context.switchToHttp().getRequest<RequestWithUser>();
-    expect(request.user).toEqual(REGISTERED_USER);
+    expect(request.user).toEqual({
+      ...REGISTERED_USER,
+      canUseSharedRooms: true,
+    });
     expect(request.authUid).toBe("uid-1");
   });
 

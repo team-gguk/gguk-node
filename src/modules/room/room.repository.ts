@@ -28,6 +28,7 @@ import type {
   RoomWithCountsRow,
   UpdateRoomInput,
 } from "./room.type";
+import type { RoomUser } from "./room-access";
 import { roomMembers } from "./room-member.schema";
 
 /**
@@ -163,12 +164,11 @@ export class RoomRepository extends BaseRepository {
   }
 
   /**
-   * 방이 활성이고 요청 유저가 그 방의 활성 멤버인지 — roomId 기준 단건 판정.
-   * 방에 소속된 리소스(핀·카드)의 접근 권한 검사에 쓴다.
+   * 활성 멤버인 방의 타입을 조회한다. 방이 없거나 멤버가 아니면 undefined다.
    */
-  async isActiveMember(roomId: string, userId: string): Promise<boolean> {
+  async findMemberRoomType(roomId: string, userId: string) {
     const [membership] = await this.db
-      .select({ one: sql`1` })
+      .select({ type: rooms.type })
       .from(roomMembers)
       .innerJoin(
         rooms,
@@ -182,7 +182,7 @@ export class RoomRepository extends BaseRepository {
         ),
       )
       .limit(1);
-    return membership !== undefined;
+    return membership?.type;
   }
 
   /** 방 상세/나가기 — 핀 수·멤버 수·요청 유저 멤버십까지 한 쿼리로 조회한다. */
@@ -210,7 +210,7 @@ export class RoomRepository extends BaseRepository {
    * 정렬은 기획 미확정이라 생성 역순 잠정.
    */
   async listJoinedRoomsWithCounts(
-    userId: string,
+    user: RoomUser,
   ): Promise<RoomWithCountsRow[]> {
     return await this.db
       .select({
@@ -225,7 +225,13 @@ export class RoomRepository extends BaseRepository {
         rooms,
         and(eq(roomMembers.roomId, rooms.id), isNull(rooms.deletedAt)),
       )
-      .where(and(eq(roomMembers.userId, userId), isNull(roomMembers.deletedAt)))
+      .where(
+        and(
+          eq(roomMembers.userId, user.id),
+          isNull(roomMembers.deletedAt),
+          user.canUseSharedRooms ? undefined : eq(rooms.type, "personal"),
+        ),
+      )
       .orderBy(desc(rooms.createdAt));
   }
 
@@ -301,6 +307,7 @@ export class RoomRepository extends BaseRepository {
     return await this.db
       .select({
         roomId: roomMembers.roomId,
+        roomType: rooms.type,
         userId: roomMembers.userId,
         nickname: users.nickname,
         avatar: users.avatar,

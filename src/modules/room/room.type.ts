@@ -53,8 +53,11 @@ export type RoomForUserRow = RoomWithCountsRow & {
   isMember: boolean;
 };
 
-/** 멤버 조회 행 — 그룹핑용 roomId를 제외하면 곧 응답 형태다. */
-export type MemberWithRoomRow = RoomMemberResponse & { roomId: string };
+/** 멤버 조회 행 — 방별 그룹핑과 권한 확인에 쓴다. */
+export type MemberWithRoomRow = RoomMemberResponse & {
+  roomId: string;
+  roomType: RoomType;
+};
 
 export type RoomMemberResponse = {
   userId: string;

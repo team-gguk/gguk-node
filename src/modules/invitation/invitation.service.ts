@@ -3,6 +3,7 @@ import { AppException } from "../../common/exceptions/app.exception";
 import { SentryErrorReporter } from "../../infrastructures/sentry/sentry-reporter";
 import { NotificationService } from "../notification/notification.service";
 import type { RoomType } from "../room/room.schema";
+import { assertRoomAccess, type RoomUser } from "../room/room-access";
 import { PREVIEW_MEMBER_LIMIT } from "./invitation.constant";
 import { InvitationRepository } from "./invitation.repository";
 import type {
@@ -19,10 +20,11 @@ export class InvitationService {
   ) {}
 
   async create(
-    userId: string,
+    user: RoomUser,
     roomId: string,
   ): Promise<InvitationCodeResponse> {
-    return this.invitationRepository.createInvitation(roomId, userId);
+    assertRoomAccess(user, "shared");
+    return this.invitationRepository.createInvitation(roomId, user.id);
   }
 
   async preview(code: string): Promise<InvitationPreviewResponse> {
@@ -59,11 +61,12 @@ export class InvitationService {
   }
 
   async join(
-    userId: string,
-    nickname: string,
+    user: RoomUser & { nickname: string },
     roomId: string,
     inviteCode: string,
   ): Promise<void> {
+    assertRoomAccess(user, "shared");
+    const { id: userId, nickname } = user;
     const invitation = await this.requireInvitation(inviteCode);
 
     // 코드와 경로의 방이 다르면 엉뚱한 방에 가입시키게 됩니다.

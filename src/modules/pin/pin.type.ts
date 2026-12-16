@@ -1,5 +1,6 @@
 import type { Pagination } from "../../common/pagination/pagination.type";
 import type { PlaceCategoryGroup, PlaceProvider } from "../place/place.schema";
+import type { RoomType } from "../room/room.schema";
 import type { UserAvatar } from "../user/user.schema";
 
 /**
@@ -105,12 +106,13 @@ export type PinRow = {
 
 /** 요청 유저 관점의 핀 조회 행 — 소속 방 멤버십 검증을 본 쿼리에서 함께 내린다. */
 export type PinForUserRow = PinRow & {
-  isMember: boolean;
+  memberRoomType: RoomType | null;
 };
 
 /** 복제 대상 방 검증 행 — 활성 방 존재와 요청 유저 멤버십을 한 쿼리로 판정한다. */
 export type TargetRoomRow = {
   roomId: string;
+  type: RoomType;
   isMember: boolean;
 };
 

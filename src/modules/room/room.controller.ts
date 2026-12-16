@@ -9,6 +9,7 @@ import {
   Put,
 } from "@nestjs/common";
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiRoomForbidden } from "../../common/decorators/api-room-forbidden.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
 import type { RequestUser } from "../../common/guards/current-user.guard";
@@ -57,18 +58,19 @@ export class RoomController {
   })
   @ApiBody({ schema: createRoomRequestApiSchema })
   @ApiResponse({ status: 201, schema: roomResponseApiSchema })
+  @ApiRoomForbidden()
   createRoom(
     @CurrentUser() user: RequestUser,
     @Body(new ValibotPipe(createRoomRequestSchema)) body: CreateRoomRequest,
   ): Promise<RoomResponse> {
-    return this.roomService.createRoom(user.id, body);
+    return this.roomService.createRoom(user, body);
   }
 
   @Get()
   @ApiOperation({
     summary: "내가 속한 방 목록",
     description:
-      "나간 방은 제외. ?showHasPlaceId=로 장소 저장 여부 및 매칭 핀 ID, ?showUsers=true로 멤버 목록 포함.",
+      "나간 방은 제외. 꾹 게스트에게는 개인방만 반환한다. ?showHasPlaceId=로 장소 저장 여부 및 매칭 핀 ID, ?showUsers=true로 멤버 목록 포함.",
   })
   @ApiResponse({ status: 200, schema: roomListResponseApiSchema })
   @ApiResponse({
@@ -81,7 +83,7 @@ export class RoomController {
     @CurrentUser() user: RequestUser,
     @QuerySchema(listRoomsQuerySchema) query: ListRoomsQuery,
   ): Promise<RoomSummaryResponse[]> {
-    return this.roomService.listRooms(user.id, query);
+    return this.roomService.listRooms(user, query);
   }
 
   @Get(":roomId")
@@ -91,13 +93,13 @@ export class RoomController {
       "방 정보 + 핀 수·멤버 수 메타. 핀 목록은 GET /api/v1/pins?roomId=로 별도 조회.",
   })
   @ApiResponse({ status: 200, schema: roomDetailResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_MEMBER")
   @ApiResponse({ status: 404, schema: errorResponseApiSchema })
   getRoomDetail(
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(uuidParamSchema)) roomId: string,
   ): Promise<RoomDetailResponse> {
-    return this.roomService.getRoomDetail(user.id, roomId);
+    return this.roomService.getRoomDetail(user, roomId);
   }
 
   @Patch(":roomId")
@@ -107,13 +109,13 @@ export class RoomController {
   })
   @ApiBody({ schema: updateRoomRequestApiSchema })
   @ApiResponse({ status: 200, schema: roomResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_OWNER", "PERSONAL_ROOM_NOT_ALLOWED")
   updateRoom(
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(uuidParamSchema)) roomId: string,
     @Body(new ValibotPipe(updateRoomRequestSchema)) body: UpdateRoomRequest,
   ): Promise<RoomResponse> {
-    return this.roomService.updateRoom(user.id, roomId, body);
+    return this.roomService.updateRoom(user, roomId, body);
   }
 
   @Put(":roomId/owner")
@@ -124,18 +126,19 @@ export class RoomController {
   @ApiBody({ schema: transferOwnerRequestApiSchema })
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   @ApiResponse({ status: 400, schema: errorResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_OWNER", "PERSONAL_ROOM_NOT_ALLOWED")
   async transferOwner(
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(uuidParamSchema)) roomId: string,
     @Body(new ValibotPipe(transferOwnerRequestSchema))
     body: TransferOwnerRequest,
   ): Promise<typeof OK> {
-    await this.roomService.transferOwner(user.id, roomId, body);
+    await this.roomService.transferOwner(user, roomId, body);
     return OK;
   }
 
   @Delete(":roomId/members/me")
+  @ApiRoomForbidden("NOT_ROOM_MEMBER", "PERSONAL_ROOM_NOT_ALLOWED")
   @ApiOperation({
     summary: "방 나가기",
     description:
@@ -151,11 +154,12 @@ export class RoomController {
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(uuidParamSchema)) roomId: string,
   ): Promise<typeof OK> {
-    await this.roomService.leaveRoom(user.id, roomId);
+    await this.roomService.leaveRoom(user, roomId);
     return OK;
   }
 
   @Get(":roomId/members")
+  @ApiRoomForbidden("NOT_ROOM_MEMBER")
   @ApiOperation({
     summary: "방 멤버 목록 (방장 위임 대상 선택 모달용)",
     description:
@@ -166,6 +170,6 @@ export class RoomController {
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(uuidParamSchema)) roomId: string,
   ): Promise<RoomMemberResponse[]> {
-    return this.roomService.listMembers(user.id, roomId);
+    return this.roomService.listMembers(user, roomId);
   }
 }

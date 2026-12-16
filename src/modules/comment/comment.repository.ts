@@ -4,7 +4,7 @@ import { DatabaseService } from "../../infrastructures/db/database.service";
 import { pins } from "../pin/pin.schema";
 import { lockMemberPin } from "../pin/pin.transaction";
 import { pinComments } from "../pin/pin-comment.schema";
-import { rooms } from "../room/room.schema";
+import { type RoomType, rooms } from "../room/room.schema";
 import { roomMembers } from "../room/room-member.schema";
 import { type UserAvatar, users } from "../user/user.schema";
 
@@ -18,9 +18,9 @@ export class CommentRepository {
 
   async findActivePin(
     pinId: string,
-  ): Promise<{ id: string; roomId: string } | undefined> {
+  ): Promise<{ id: string; roomId: string; roomType: RoomType } | undefined> {
     const [pin] = await this.db
-      .select({ id: pins.id, roomId: pins.roomId })
+      .select({ id: pins.id, roomId: pins.roomId, roomType: rooms.type })
       .from(pins)
       .innerJoin(rooms, and(eq(pins.roomId, rooms.id), isNull(rooms.deletedAt)))
       .where(and(eq(pins.id, pinId), isNull(pins.deletedAt)))

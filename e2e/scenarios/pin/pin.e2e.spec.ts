@@ -215,7 +215,7 @@ describe("계정 변경 중 핀 쓰기", () => {
     const comments = app.get(CommentRepository);
     const repository = app.get(PinRepository);
     const source = await repository.findActiveByIdForUser(pin.id, writer.id);
-    if (!source?.isMember) throw new Error("활성 멤버가 필요합니다.");
+    if (!source?.memberRoomType) throw new Error("활성 멤버가 필요합니다.");
 
     await db
       .update(users)
