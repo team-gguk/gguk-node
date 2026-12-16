@@ -1,9 +1,8 @@
 import { Query } from "@nestjs/common";
 import { ApiQuery } from "@nestjs/swagger";
-import { toJsonSchema } from "@valibot/to-json-schema";
 import type * as v from "valibot";
 import { ValibotPipe } from "../pipes/valibot.pipe";
-import type { SchemaObject } from "./schema";
+import { type SchemaObject, toApiSchema } from "./schema";
 
 type QueryJsonSchema = {
   properties?: Record<string, SchemaObject>;
@@ -21,9 +20,9 @@ export function QuerySchema(schema: v.GenericSchema): ParameterDecorator {
       : undefined;
     if (!propertyKey || !descriptor) return;
 
-    const { properties = {}, required = [] } = toJsonSchema(schema, {
-      errorMode: "ignore",
-    }) as QueryJsonSchema;
+    const { properties = {}, required = [] } = toApiSchema(
+      schema,
+    ) as QueryJsonSchema;
 
     for (const [name, { description, ...property }] of Object.entries(
       properties,

@@ -17,6 +17,7 @@ import {
   createRoomPinsRequestApiSchema,
   createRoomPinsRequestSchema,
   errorResponseApiSchema,
+  okResponseApiSchema,
 } from "./pin.dto";
 import { PinService } from "./pin.service";
 
@@ -41,6 +42,7 @@ export class RoomPinController {
   @ApiBody({ schema: createRoomPinsRequestApiSchema })
   @ApiResponse({
     status: 202,
+    schema: okResponseApiSchema,
     description: "장소 추출 작업 등록 완료. 지원하지 않는 링크도 202다.",
   })
   @ApiResponse({ status: 400, schema: errorResponseApiSchema })

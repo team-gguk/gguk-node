@@ -1,5 +1,6 @@
 import * as v from "valibot";
 import { COLOR_KEYS } from "../../common/colors/color.constant";
+import { errorApiSchema } from "../../common/swagger/error-response";
 import type { SchemaObject } from "../../common/swagger/schema";
 import { LABEL_GROUPS, SORT_OPTIONS } from "./card.type";
 
@@ -125,10 +126,4 @@ export const cardListResponseApiSchema: SchemaObject = {
   },
 };
 
-export const errorResponseApiSchema: SchemaObject = {
-  type: "object",
-  properties: {
-    errorCode: { type: "string", example: "NOT_ROOM_MEMBER" },
-    message: { type: "string" },
-  },
-};
+export const errorResponseApiSchema = errorApiSchema();

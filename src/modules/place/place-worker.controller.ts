@@ -12,10 +12,16 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { ApiOperation, ApiTags } from "@nestjs/swagger";
+import {
+  ApiNoContentResponse,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from "@nestjs/swagger";
 import * as v from "valibot";
 import { AppException } from "../../common/exceptions/app.exception";
 import { CloudTasksGuard } from "../../common/guards/cloud-tasks.guard";
+import { ApiError, errorApiSchema } from "../../common/swagger/error-response";
 import {
   type PinExtractionTask,
   pinExtractionTaskSchema,
@@ -59,6 +65,14 @@ export class PlaceWorkerController {
   @ApiOperation({
     summary: "Cloud Tasks 전용 내부 작업 처리 API",
     description: "클라이언트에서 직접 호출하지 않음",
+  })
+  @ApiNoContentResponse({ description: "작업 처리 완료" })
+  @ApiError(401, "UNAUTHORIZED")
+  @ApiResponse({
+    status: 503,
+    description:
+      "인증 또는 추출 작업 일시 실패. 추출 단계의 오류 코드가 있으면 유지한다.",
+    schema: errorApiSchema(),
   })
   @HttpCode(HttpStatus.NO_CONTENT)
   async process(

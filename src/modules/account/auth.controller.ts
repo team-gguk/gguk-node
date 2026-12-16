@@ -141,6 +141,11 @@ export class AuthController {
     description: "소셜 제공자 일시 장애 (PROVIDER_UNAVAILABLE)",
     schema: errorApiSchema("PROVIDER_UNAVAILABLE"),
   })
+  @ApiResponse({
+    status: 500,
+    description: "로그인 처리 중 서버 오류 (INTERNAL_SERVER_ERROR)",
+    schema: errorApiSchema("INTERNAL_SERVER_ERROR"),
+  })
   login(
     @Body(new ValibotPipe(socialCredentialSchema)) body: SocialCredential,
     @Req() request: unknown,

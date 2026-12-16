@@ -12,6 +12,7 @@ import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
 import type { RequestUser } from "../../common/guards/current-user.guard";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
+import { ApiError } from "../../common/swagger/error-response";
 import {
   errorResponseApiSchema,
   invitationCodeParamSchema,
@@ -44,6 +45,7 @@ export class InvitationController {
       "클라이언트가 gguk.org/r/{code} 형태로 링크를 조립한다. 개인방은 초대할 수 없다.",
   })
   @RequireCurrentUser()
+  @ApiError(400, "VALIDATION_ERROR")
   @ApiResponse({
     status: 200,
     description: "초대 코드 (기존 초대가 있으면 같은 값)",
@@ -112,7 +114,8 @@ export class InvitationController {
   })
   @ApiResponse({
     status: 400,
-    description: "코드가 요청한 방의 것이 아님 (INVALID_INVITE_CODE)",
+    description:
+      "잘못된 입력 (VALIDATION_ERROR) 또는 코드와 방 불일치 (INVALID_INVITE_CODE)",
     schema: errorResponseApiSchema,
   })
   @ApiResponse({

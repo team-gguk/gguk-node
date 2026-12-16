@@ -62,7 +62,7 @@ describe("NotificationRepository.record", () => {
       type: "ROOM_JOINED_SELF" as const,
       typeLabel: "방에 참가했어요",
       targetName: "우리끼리",
-      payload: { roomId: "r1" },
+      payload: { roomId: randomUUID() },
     };
 
     const first = await repository.record(input);
@@ -79,7 +79,7 @@ describe("NotificationRepository.record", () => {
       type: "NEARBY_PLACE" as const,
       typeLabel: "근처에 저장한 장소가 있어요",
       targetName: "패스트리 순간",
-      payload: { placeId: "p1", pinId: "p1-pin" },
+      payload: { placeId: randomUUID(), pinId: randomUUID() },
       key: `NEARBY_PLACE:${randomUUID()}`,
     };
 
@@ -96,7 +96,7 @@ describe("NotificationRepository.record", () => {
       type: "TOP_COMMENTED_PLACE" as const,
       typeLabel: "코멘트가 제일 많이 달린 장소에요",
       targetName: "어니언 성수",
-      payload: { placeId: "p2", pinId: "p2-pin" },
+      payload: { placeId: randomUUID(), pinId: randomUUID() },
     };
 
     const first = await repository.record({ ...base, key: randomUUID() });
@@ -110,6 +110,7 @@ describe("NotificationRepository.record", () => {
 describe("GET /api/v1/notifications", () => {
   it("최신순으로 내려주고 pageSize만큼 페이지네이션한다", async () => {
     // given
+    const payload = { placeId: randomUUID(), pinId: randomUUID() };
     await repository.record({
       recipientId,
       type: "SAVE_FAILED",
@@ -122,7 +123,7 @@ describe("GET /api/v1/notifications", () => {
       typeLabel: "이미 저장해둔 곳이에요",
       targetName: "패스트리 순간",
       thumbnailUrl: "https://example.com/0.jpg",
-      payload: { placeId: "p1", pinId: "p1-pin" },
+      payload,
     });
 
     // when
@@ -140,7 +141,7 @@ describe("GET /api/v1/notifications", () => {
       typeLabel: "이미 저장해둔 곳이에요",
       targetName: "패스트리 순간",
       thumbnailUrl: "https://example.com/0.jpg",
-      payload: { placeId: "p1", pinId: "p1-pin" },
+      payload,
     });
     expect(pagination).toEqual({ page: 0, pageSize: 1, hasNext: true });
   });

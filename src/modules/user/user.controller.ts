@@ -7,6 +7,7 @@ import { RequireCurrentUser } from "../../common/decorators/require-current-user
 import { SessionId } from "../../common/decorators/session-id.decorator";
 import type { RequestUser } from "../../common/guards/current-user.guard";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
+import { ApiError } from "../../common/swagger/error-response";
 import {
   errorResponseApiSchema,
   okResponseApiSchema,
@@ -40,6 +41,7 @@ export class UserController {
       "개인방(내 장소) 생성이 같은 흐름에서 처리되며 응답에는 포함하지 않는다.",
   })
   @ApiBody({ schema: registerUserRequestApiSchema })
+  @ApiError(400, "VALIDATION_ERROR")
   @ApiResponse({ status: 201, schema: userResponseApiSchema })
   @ApiResponse({
     status: 409,
@@ -75,6 +77,7 @@ export class UserController {
     description: "닉네임(한글/영문 2~15자, 공백·숫자 불가)·아바타 수정",
   })
   @ApiBody({ schema: updateProfileRequestApiSchema })
+  @ApiError(400, "VALIDATION_ERROR")
   @ApiResponse({ status: 200, schema: userResponseApiSchema })
   updateMe(
     @CurrentUser() user: RequestUser,
@@ -92,6 +95,7 @@ export class UserController {
       "FCM 등록 토큰. 로그인한 기기마다 하나씩 등록된다. 다른 계정이 등록한 토큰이면 현재 계정으로 옮긴다.",
   })
   @ApiBody({ schema: updatePushTokenRequestApiSchema })
+  @ApiError(400, "VALIDATION_ERROR")
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   async updatePushToken(
     @CurrentUser() user: RequestUser,

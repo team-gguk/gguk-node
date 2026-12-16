@@ -1,6 +1,5 @@
-import { toJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
-import type { SchemaObject } from "../../common/swagger/schema";
+import { type SchemaObject, toApiSchema } from "../../common/swagger/schema";
 
 export const createPlaceRequestSchema = v.object({
   url: v.pipe(v.string(), v.url(), v.regex(/instagram\.com/)),
@@ -8,9 +7,9 @@ export const createPlaceRequestSchema = v.object({
 
 export type CreatePlaceRequest = v.InferOutput<typeof createPlaceRequestSchema>;
 
-export const createPlaceRequestApiSchema = toJsonSchema(
+export const createPlaceRequestApiSchema = toApiSchema(
   createPlaceRequestSchema,
-) as SchemaObject;
+);
 
 export const acceptedResponseApiSchema: SchemaObject = {
   type: "object",
