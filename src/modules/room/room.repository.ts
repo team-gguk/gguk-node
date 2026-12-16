@@ -28,7 +28,6 @@ import type {
   RoomWithCountsRow,
   UpdateRoomInput,
 } from "./room.type";
-import type { RoomUser } from "./room-access";
 import { roomMembers } from "./room-member.schema";
 
 /**
@@ -210,7 +209,7 @@ export class RoomRepository extends BaseRepository {
    * 정렬은 기획 미확정이라 생성 역순 잠정.
    */
   async listJoinedRoomsWithCounts(
-    user: RoomUser,
+    userId: string,
   ): Promise<RoomWithCountsRow[]> {
     return await this.db
       .select({
@@ -225,13 +224,7 @@ export class RoomRepository extends BaseRepository {
         rooms,
         and(eq(roomMembers.roomId, rooms.id), isNull(rooms.deletedAt)),
       )
-      .where(
-        and(
-          eq(roomMembers.userId, user.id),
-          isNull(roomMembers.deletedAt),
-          user.canUseSharedRooms ? undefined : eq(rooms.type, "personal"),
-        ),
-      )
+      .where(and(eq(roomMembers.userId, userId), isNull(roomMembers.deletedAt)))
       .orderBy(desc(rooms.createdAt));
   }
 

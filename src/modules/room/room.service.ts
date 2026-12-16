@@ -20,7 +20,7 @@ import type {
   RoomRow,
   RoomSummaryResponse,
 } from "./room.type";
-import { assertRoomAccess, type RoomUser } from "./room-access";
+import { assertRoomAccess, canAccessRoom, type RoomUser } from "./room-access";
 
 @Injectable()
 export class RoomService {
@@ -45,23 +45,28 @@ export class RoomService {
     user: RoomUser,
     query: ListRoomsQuery,
   ): Promise<RoomSummaryResponse[]> {
-    const joinedRooms =
-      await this.roomRepository.listJoinedRoomsWithCounts(user);
+    const joinedRooms = await this.roomRepository.listJoinedRoomsWithCounts(
+      user.id,
+    );
     if (joinedRooms.length === 0) {
       return [];
     }
     const roomIds = joinedRooms.map((room) => room.id);
 
-    const matchedPinsByRoom = query.showHasPlaceId
-      ? new Map(
-          (
-            await this.roomRepository.findRoomPinsHavingPlace(
-              roomIds,
-              query.showHasPlaceId,
-            )
-          ).map((row) => [row.roomId, row.pinId]),
-        )
-      : undefined;
+    // 게스트도 기존 공동방의 요약은 보지만 특정 장소의 저장 여부는 조회할 수 없다.
+    let matchedPinsByRoom: Map<string, string> | undefined;
+    if (query.showHasPlaceId) {
+      const accessibleIds = joinedRooms
+        .filter((room) => canAccessRoom(user, room.type))
+        .map((room) => room.id);
+      const matches = await this.roomRepository.findRoomPinsHavingPlace(
+        accessibleIds,
+        query.showHasPlaceId,
+      );
+      matchedPinsByRoom = new Map(
+        matches.map((row) => [row.roomId, row.pinId]),
+      );
+    }
 
     const membersByRoom = query.showUsers
       ? Map.groupBy(
@@ -89,10 +94,11 @@ export class RoomService {
           : room.pinCount === 0
             ? [room.color]
             : [],
-        ...(matchedPinsByRoom && {
-          hasPlace: matchedPinsByRoom.has(room.id),
-          matchedPinId: matchedPinsByRoom.get(room.id) ?? null,
-        }),
+        ...(matchedPinsByRoom &&
+          canAccessRoom(user, room.type) && {
+            hasPlace: matchedPinsByRoom.has(room.id),
+            matchedPinId: matchedPinsByRoom.get(room.id) ?? null,
+          }),
         ...(membersByRoom && {
           users: (membersByRoom.get(room.id) ?? []).map(toMemberResponse),
         }),

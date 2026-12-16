@@ -5,9 +5,13 @@ import type { RoomType } from "./room.schema";
 
 export type RoomUser = Pick<RequestUser, "id" | "canUseSharedRooms">;
 
-/** 기존 멤버십과 별개로 공동방 이용에 필요한 로그인 여부를 확인한다. */
+/** 방 목록에는 기존 멤버십을 표시하되 공동방의 내용을 열 때는 로그인이 필요하다. */
+export function canAccessRoom(user: RoomUser, type: RoomType): boolean {
+  return type === "personal" || user.canUseSharedRooms;
+}
+
 export function assertRoomAccess(user: RoomUser, type: RoomType): void {
-  if (!user.canUseSharedRooms && type !== "personal") {
+  if (!canAccessRoom(user, type)) {
     throw new AppException(
       "SOCIAL_LOGIN_REQUIRED",
       "공동방을 이용하려면 소셜 로그인이 필요합니다.",

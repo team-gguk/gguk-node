@@ -70,7 +70,9 @@ export class RoomController {
   @ApiOperation({
     summary: "내가 속한 방 목록",
     description:
-      "나간 방은 제외. 꾹 게스트에게는 개인방만 반환한다. ?showHasPlaceId=로 장소 저장 여부 및 매칭 핀 ID, ?showUsers=true로 멤버 목록 포함.",
+      "참여 중인 방만 반환한다. 꾹 게스트도 기존 공동방의 썸네일과 멤버 목록(?showUsers=true)을 볼 수 있다. " +
+      "게스트가 ?showHasPlaceId=를 지정하면 개인방에만 hasPlace와 matchedPinId를 포함한다. " +
+      "공동방 상세, 홈 카드, 핀 조회는 소셜 로그인 후에 가능하다.",
   })
   @ApiResponse({ status: 200, schema: roomListResponseApiSchema })
   @ApiResponse({

@@ -70,9 +70,9 @@ export type RoomMemberResponse = {
 export type RoomSummaryResponse = RoomWithCountsRow & {
   /** 최근 핀 최대 4개의 장소 대표 이미지 URL. 저장된 핀이 없으면 방 대표 색상 키 1개. */
   thumbnailList: string[];
-  /** `?showHasPlaceId=` 지정 시에만 포함 */
+  /** `showHasPlaceId` 지정 시 이용 가능한 방에만 포함 */
   hasPlace?: boolean;
-  /** `?showHasPlaceId=` 지정 시 활성 매칭 핀 UUID, 없으면 null */
+  /** 이용 가능한 방의 매칭 핀 UUID. 매칭되지 않으면 null, 조회할 수 없으면 생략 */
   matchedPinId?: string | null;
   /** `?showUsers=true` 지정 시에만 포함 */
   users?: RoomMemberResponse[];
