@@ -29,7 +29,6 @@ import {
   okResponseApiSchema,
   pinIdParamSchema,
   pinNotFoundResponseApiSchema,
-  unidentifiedUserResponseApiSchema,
   validationErrorResponseApiSchema,
 } from "./comment.dto";
 import { CommentService } from "./comment.service";
@@ -51,7 +50,6 @@ export class CommentController {
   })
   @ApiResponse({ status: 200, schema: commentListResponseApiSchema })
   @ApiResponse({ status: 400, schema: validationErrorResponseApiSchema })
-  @ApiResponse({ status: 401, schema: unidentifiedUserResponseApiSchema })
   @ApiResponse({ status: 403, schema: notRoomMemberResponseApiSchema })
   @ApiResponse({ status: 404, schema: pinNotFoundResponseApiSchema })
   list(
@@ -68,7 +66,6 @@ export class CommentController {
   @ApiBody({ schema: createCommentRequestApiSchema })
   @ApiResponse({ status: 201, schema: commentResponseApiSchema })
   @ApiResponse({ status: 400, schema: validationErrorResponseApiSchema })
-  @ApiResponse({ status: 401, schema: unidentifiedUserResponseApiSchema })
   @ApiResponse({ status: 403, schema: notRoomMemberResponseApiSchema })
   @ApiResponse({ status: 404, schema: pinNotFoundResponseApiSchema })
   create(
@@ -85,7 +82,6 @@ export class CommentController {
   @ApiOperation({ summary: "핀 코멘트 삭제" })
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   @ApiResponse({ status: 400, schema: validationErrorResponseApiSchema })
-  @ApiResponse({ status: 401, schema: unidentifiedUserResponseApiSchema })
   @ApiResponse({ status: 403, schema: commentDeleteForbiddenResponseApiSchema })
   @ApiResponse({ status: 404, schema: commentDeleteNotFoundResponseApiSchema })
   async delete(

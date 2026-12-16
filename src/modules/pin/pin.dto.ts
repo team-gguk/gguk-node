@@ -1,11 +1,11 @@
-import { toJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
 import {
   pageQuerySchema,
   pageSizeQuerySchema,
   paginationApiSchema,
 } from "../../common/pagination/pagination.dto";
-import type { SchemaObject } from "../../common/swagger/schema";
+import { errorApiSchema } from "../../common/swagger/error-response";
+import { type SchemaObject, toApiSchema } from "../../common/swagger/schema";
 
 export const uuidParamSchema = v.pipe(v.string(), v.uuid());
 
@@ -117,15 +117,13 @@ export type DuplicatePinRequest = v.InferOutput<
   typeof duplicatePinRequestSchema
 >;
 
-export const duplicatePinRequestApiSchema = toJsonSchema(
+export const duplicatePinRequestApiSchema = toApiSchema(
   duplicatePinRequestSchema,
-  { errorMode: "ignore" },
-) as SchemaObject;
+);
 
-export const createRoomPinsRequestApiSchema = toJsonSchema(
+export const createRoomPinsRequestApiSchema = toApiSchema(
   createRoomPinsRequestSchema,
-  { errorMode: "ignore" },
-) as SchemaObject;
+);
 
 const placeSchema: SchemaObject = {
   type: "object",
@@ -231,10 +229,4 @@ export const okResponseApiSchema: SchemaObject = {
   },
 };
 
-export const errorResponseApiSchema: SchemaObject = {
-  type: "object",
-  properties: {
-    errorCode: { type: "string", example: "DUPLICATE_PIN_IN_ROOM" },
-    message: { type: "string" },
-  },
-};
+export const errorResponseApiSchema = errorApiSchema();

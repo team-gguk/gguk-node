@@ -1,11 +1,12 @@
 import { ConfigService } from "@nestjs/config";
 import { NestFactory, Reflector } from "@nestjs/core";
-import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { SwaggerModule } from "@nestjs/swagger";
 import { Logger } from "nestjs-pino";
 import { BunHonoAdapter } from "./adapters/bun-hono.adapter";
 import { AppModule } from "./app.module";
 import { HttpExceptionFilter } from "./common/filters/http-exception.filter";
 import { ResponseInterceptor } from "./common/interceptors/response.interceptor";
+import { createApiDocument } from "./common/swagger/document";
 import type { Env } from "./config/env.schema";
 import {
   STATIC_ASSETS_CACHE_CONTROL,
@@ -32,22 +33,7 @@ export async function bootstrap(): Promise<void> {
     },
   });
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle("꾹(GGUK) API")
-    .setDescription("꾹(GGUK) backend API documentation")
-    .setVersion("1.0.0")
-    .addBearerAuth({
-      type: "http",
-      scheme: "bearer",
-      bearerFormat: "JWT",
-      description:
-        "꾹 access 토큰. 구버전 앱은 Firebase Authentication ID 토큰을 보낸다.",
-    })
-    .build();
-
-  SwaggerModule.setup("api-docs", app, () =>
-    SwaggerModule.createDocument(app, swaggerConfig),
-  );
+  SwaggerModule.setup("api-docs", app, () => createApiDocument(app));
 
   await app.listen(configService.getOrThrow("PORT", { infer: true }));
 }

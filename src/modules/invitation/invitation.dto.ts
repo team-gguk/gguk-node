@@ -1,6 +1,6 @@
-import { toJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
-import type { SchemaObject } from "../../common/swagger/schema";
+import { errorApiSchema } from "../../common/swagger/error-response";
+import { type SchemaObject, toApiSchema } from "../../common/swagger/schema";
 import {
   INVITATION_CODE_LENGTH,
   INVITATION_CODE_PATTERN,
@@ -21,9 +21,7 @@ export const joinRoomRequestSchema = v.object({
 
 export type JoinRoomRequest = v.InferOutput<typeof joinRoomRequestSchema>;
 
-export const joinRoomRequestApiSchema = toJsonSchema(joinRoomRequestSchema, {
-  errorMode: "ignore",
-}) as SchemaObject;
+export const joinRoomRequestApiSchema = toApiSchema(joinRoomRequestSchema);
 
 export const invitationCodeResponseApiSchema: SchemaObject = {
   type: "object",
@@ -44,13 +42,7 @@ export const invitationCodeResponseApiSchema: SchemaObject = {
   },
 };
 
-export const errorResponseApiSchema: SchemaObject = {
-  type: "object",
-  properties: {
-    errorCode: { type: "string", example: "NOT_ROOM_MEMBER" },
-    message: { type: "string", example: "방의 멤버가 아닙니다." },
-  },
-};
+export const errorResponseApiSchema = errorApiSchema();
 
 const avatarApiSchema: SchemaObject = {
   type: "object",

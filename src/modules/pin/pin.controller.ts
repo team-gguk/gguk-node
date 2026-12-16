@@ -12,6 +12,7 @@ import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
 import type { RequestUser } from "../../common/guards/current-user.guard";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
+import { ApiError } from "../../common/swagger/error-response";
 import { QuerySchema } from "../../common/swagger/query-schema.decorator";
 import {
   type DuplicatePinRequest,
@@ -57,6 +58,7 @@ export class PinController {
     summary: "장소(핀) 상세 조회",
     description: "장소 정보(places 컬럼 전체) + 출처 링크 + 저장한 멤버 프로필",
   })
+  @ApiError(400, "VALIDATION_ERROR")
   @ApiResponse({ status: 200, schema: pinDetailResponseApiSchema })
   @ApiResponse({ status: 403, schema: errorResponseApiSchema })
   @ApiResponse({ status: 404, schema: errorResponseApiSchema })
@@ -75,6 +77,8 @@ export class PinController {
       "원본 방·모든 대상 방 멤버십 검증. 대상 방 중 하나라도 같은 장소가 있으면 409로 전체 거절.",
   })
   @ApiBody({ schema: duplicatePinRequestApiSchema })
+  @ApiError(400, "VALIDATION_ERROR")
+  @ApiError(404, "PIN_NOT_FOUND", "ROOM_NOT_FOUND")
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   @ApiResponse({ status: 403, schema: errorResponseApiSchema })
   @ApiResponse({
@@ -99,6 +103,8 @@ export class PinController {
     description:
       "홈 카드 덱의 묵힘 계산과 클릭수 집계의 원천. append-only 로그.",
   })
+  @ApiError(400, "VALIDATION_ERROR")
+  @ApiError(404, "PIN_NOT_FOUND")
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   @ApiResponse({ status: 403, schema: errorResponseApiSchema })
   async recordAccess(
