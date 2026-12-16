@@ -25,6 +25,7 @@ import { places } from "../../../src/modules/place/place.schema";
 import type { PlaceMatch } from "../../../src/modules/place/place.type";
 import { PlaceResultRepository } from "../../../src/modules/place/place-result.repository";
 import { rooms } from "../../../src/modules/room/room.schema";
+import type { RoomSummaryResponse } from "../../../src/modules/room/room.type";
 import { roomMembers } from "../../../src/modules/room/room-member.schema";
 import { sources } from "../../../src/modules/source/source.schema";
 import { users } from "../../../src/modules/user/user.schema";
@@ -408,6 +409,250 @@ async function seedPlace() {
     .returning();
   return place.id;
 }
+
+describe("게스트의 공동방 이용", () => {
+  const request = (
+    authorization: string,
+    method: string,
+    path: string,
+    body?: object,
+  ) =>
+    fetch(`${baseUrl}/api/v1${path}`, {
+      method,
+      headers: { authorization, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  async function blocked(
+    authorization: string,
+    method: string,
+    path: string,
+    body?: object,
+  ) {
+    const res = await request(authorization, method, path, body);
+    expect(res.status, `${method} ${path}`).toBe(403);
+    expect(await res.json()).toMatchObject({
+      errorCode: "SOCIAL_LOGIN_REQUIRED",
+    });
+  }
+
+  async function accessToken(response: Response) {
+    expect(response.status).toBe(200);
+    const { data } = (await response.json()) as {
+      data: { accessToken: string };
+    };
+    return `Bearer ${data.accessToken}`;
+  }
+
+  it("같은 초대로 게스트는 가입할 수 없고 소셜 로그인 후에는 생성과 가입이 가능하다", async () => {
+    const { uid, authorization } = await guest();
+    const profile = await seedProfile(uid, "게스트");
+    const owner = await seedProfile(randomUUID(), "방장");
+    const roomId = await seedRoom(owner.id, "shared");
+    const { code } = await app
+      .get(InvitationRepository)
+      .createInvitation(roomId, owner.id);
+    const join = `/rooms/${roomId}/members`;
+    const body = { inviteCode: code };
+
+    await blocked(authorization, "POST", "/rooms", { name: "새방" });
+    await blocked(authorization, "POST", join, body);
+    expect(
+      await db.$count(roomMembers, eq(roomMembers.userId, profile.id)),
+    ).toBe(1);
+    expect((await fetch(`${baseUrl}/api/v1/invitations/${code}`)).status).toBe(
+      200,
+    );
+
+    const member = await accessToken(await login(randomUUID(), authorization));
+    expect((await request(member, "POST", join, body)).status).toBe(200);
+    expect(
+      (await request(member, "POST", "/rooms", { name: "새방" })).status,
+    ).toBe(201);
+  });
+
+  it("기존 회원으로 이관해도 공동방 멤버십은 유지되고 이전 게스트 세션은 만료된다", async () => {
+    const { current, sub, from, to } = await migrationPair();
+    const host = await seedProfile(randomUUID(), "방장");
+    const shared = await seedRoom(host.id, "shared", [from.id]);
+    const room = `/rooms/${shared}`;
+    await blocked(current.authorization, "GET", room);
+
+    const member = await accessToken(await login(sub, current.authorization));
+    expect((await request(current.authorization, "GET", room)).status).toBe(
+      401,
+    );
+    expect((await request(member, "GET", room)).status).toBe(200);
+    const members = await request(member, "GET", `${room}/members`);
+    const { data } = (await members.json()) as { data: { userId: string }[] };
+    expect(data.map(({ userId }) => userId).sort()).toEqual(
+      [host.id, to.id].sort(),
+    );
+    for (const row of data) expect(row).not.toHaveProperty("roomType");
+  });
+
+  it("게스트 목록에는 참여 중인 공동방의 썸네일과 멤버가 보이고 장소 매칭은 개인방에만 포함된다", async () => {
+    const { uid, authorization } = await guest();
+    const me = await seedProfile(uid, "기존유저");
+    const host = await seedProfile(randomUUID(), "방장");
+    const shared = await seedRoom(host.id, "shared", [me.id]);
+    const left = await seedRoom(host.id, "shared", [me.id]);
+    await db
+      .update(roomMembers)
+      .set({ deletedAt: new Date() })
+      .where(and(eq(roomMembers.roomId, left), eq(roomMembers.userId, me.id)));
+
+    const placeId = await seedPlace();
+    const thumbnail = "https://example.com/room.jpg";
+    const [own] = await db
+      .insert(pins)
+      .values([
+        { roomId: me.roomId, placeId, createdBy: me.id },
+        { roomId: shared, placeId, createdBy: host.id, images: [thumbnail] },
+      ])
+      .returning();
+
+    const list = async (query: string) => {
+      const response = await request(authorization, "GET", `/rooms${query}`);
+      expect(response.status).toBe(200);
+      const { data } = (await response.json()) as {
+        data: RoomSummaryResponse[];
+      };
+      expect(data.map((room) => room.id).sort()).toEqual(
+        [me.roomId, shared].sort(),
+      );
+      return data;
+    };
+
+    const basic = (await list("")).find((room) => room.id === shared);
+    expect(basic).toMatchObject({
+      type: "shared",
+      memberCount: 2,
+      pinCount: 1,
+      thumbnailList: [thumbnail],
+    });
+    expect(basic).not.toHaveProperty("users");
+
+    const rooms = await list(`?showUsers=true&showHasPlaceId=${placeId}`);
+    const group = rooms.find((room) => room.id === shared);
+    expect(group?.users?.map((user) => user.userId).sort()).toEqual(
+      [host.id, me.id].sort(),
+    );
+    expect(group).not.toHaveProperty("hasPlace");
+    expect(group).not.toHaveProperty("matchedPinId");
+    expect(rooms.find((room) => room.id === me.roomId)).toMatchObject({
+      hasPlace: true,
+      matchedPinId: own.id,
+    });
+  });
+
+  it("Firebase 교환 후에도 공동방 목록을 유지하고 로그인하면 공동방 카드와 핀을 다시 볼 수 있다", async () => {
+    const uid = randomUUID();
+    const { id, roomId: personal } = await seedProfile(uid, "기존유저");
+    const legacy = authHeaders(uid).Authorization;
+    const created = await request(legacy, "POST", "/rooms", { name: "기존방" });
+    expect(created.status).toBe(201);
+    const {
+      data: { id: shared },
+    } = (await created.json()) as { data: { id: string } };
+    const placeId = await seedPlace();
+    const [own, other] = await db
+      .insert(pins)
+      .values([
+        { roomId: personal, placeId: await seedPlace(), createdBy: id },
+        { roomId: shared, placeId, createdBy: id },
+      ])
+      .returning();
+    expect((await request(legacy, "GET", `/rooms/${shared}`)).status).toBe(200);
+
+    const token = await accessToken(
+      await request(legacy, "POST", "/auth/guest"),
+    );
+    const get = (path: string) => request(token, "GET", path);
+    const listPath = `/rooms?showUsers=true&showHasPlaceId=${placeId}`;
+    const list = await get(listPath);
+    expect(await list.json()).toMatchObject({
+      data: expect.arrayContaining([
+        expect.objectContaining({
+          id: personal,
+          hasPlace: false,
+          matchedPinId: null,
+        }),
+        expect.objectContaining({ id: shared, name: "기존방", ownerId: id }),
+      ]),
+    });
+    expect(await (await get("/pins")).json()).toMatchObject({
+      data: [{ id: own.id }],
+    });
+    expect(await (await get("/pins?pageSize=1")).json()).toMatchObject({
+      data: [{ id: own.id }],
+      pagination: { hasNext: false },
+    });
+    for (const path of [
+      `/rooms/${personal}`,
+      `/rooms/${personal}/cards`,
+      `/pins?roomId=${personal}`,
+      `/pins/${own.id}`,
+      `/pins/${own.id}/comments`,
+    ]) {
+      expect((await get(path)).status, path).toBe(200);
+    }
+    expect(
+      (
+        await request(token, "POST", `/pins/${own.id}/comments`, {
+          content: "개인방 메모",
+        })
+      ).status,
+    ).toBe(201);
+    const room = `/rooms/${shared}`;
+    const pin = `/pins/${other.id}`;
+    for (const path of [
+      room,
+      `${room}/members`,
+      `${room}/cards`,
+      `/pins?roomId=${shared}`,
+      pin,
+      `${pin}/comments`,
+    ]) {
+      await blocked(token, "GET", path);
+    }
+    await blocked(token, "PATCH", room, { name: "수정" });
+    await blocked(token, "PUT", `${room}/owner`, { nextOwnerId: randomUUID() });
+    await blocked(token, "POST", `${room}/invitations`);
+    await blocked(token, "DELETE", `${room}/members/me`);
+    await blocked(token, "POST", `${pin}/comments`, { content: "코멘트" });
+    await blocked(token, "DELETE", `${pin}/comments/${randomUUID()}`);
+    await blocked(token, "POST", `${pin}/accesses`);
+    await blocked(token, "DELETE", pin);
+    await blocked(token, "POST", `${pin}/duplicate`, { roomIds: [personal] });
+    await blocked(token, "POST", `/pins/${own.id}/duplicate`, {
+      roomIds: [shared],
+    });
+    await blocked(token, "POST", "/rooms/pins", {
+      roomIds: [personal, shared],
+      url: "https://www.instagram.com/p/Abc123/",
+    });
+    expect(await db.$count(pins, eq(pins.createdBy, id))).toBe(2);
+
+    const member = await accessToken(await login(randomUUID(), token));
+    expect(await (await request(member, "GET", room)).json()).toMatchObject({
+      data: { ownerId: id, name: "기존방" },
+    });
+    expect((await request(member, "GET", pin)).status).toBe(200);
+    expect((await request(member, "GET", `${room}/cards`)).status).toBe(200);
+    expect(await (await request(member, "GET", listPath)).json()).toMatchObject(
+      {
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            id: shared,
+            hasPlace: true,
+            matchedPinId: other.id,
+          }),
+        ]),
+      },
+    );
+  });
+});
 
 async function migrationPair() {
   const current = await guest();

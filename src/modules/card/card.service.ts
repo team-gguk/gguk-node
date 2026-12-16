@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from "@nestjs/common";
 import { AppException } from "../../common/exceptions/app.exception";
+import { assertRoomAccess, type RoomUser } from "../room/room-access";
 import { METRIC_LABELS, WORTH_VISITING_QUOTA } from "./card.constant";
 import type { ListCardsQuery } from "./card.dto";
 import { CardRepository } from "./card.repository";
@@ -92,13 +93,13 @@ export class CardService {
    * 새로 계산하면 되기 때문이다.
    */
   async listCards(
-    userId: string,
+    user: RoomUser,
     roomId: string,
     query: ListCardsQuery,
   ): Promise<CardListResponse> {
     const room = await this.cardRepository.findActiveRoomForUser(
       roomId,
-      userId,
+      user.id,
     );
     if (!room?.isMember) {
       throw new AppException(
@@ -108,9 +109,10 @@ export class CardService {
       );
     }
 
+    assertRoomAccess(user, room.type);
     const candidates = await this.cardRepository.findCandidates(
       roomId,
-      userId,
+      user.id,
       query,
     );
     const { isMember: _isMember, ...roomMeta } = room;
