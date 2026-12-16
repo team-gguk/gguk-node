@@ -240,10 +240,22 @@ describe("POST /auth/login", () => {
     const owner = await signedIn(await login(sub));
     const [original] = await sessionsFor(owner);
     const profile = await seedProfile(current.uid, "게스트");
-    await db
-      .update(authSessions)
-      .set({ fcmToken: "guest-device" })
-      .where(eq(authSessions.id, current.sid));
+    const pushRegistration = await fetch(
+      `${baseUrl}/api/v1/users/me/push-token`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: current.authorization,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          token: "guest-device",
+          appVersion: "1.2.3",
+          platform: "ios",
+        }),
+      },
+    );
+    expect(pushRegistration.status).toBe(200);
     expect(await signedIn(await login(sub, current.authorization))).toBe(owner);
     expect(await activeProfiles(owner)).toMatchObject([
       { id: profile.id, nickname: "게스트" },
@@ -256,9 +268,11 @@ describe("POST /auth/login", () => {
     const rows = await sessionsFor(owner);
     expect(rows).toHaveLength(2);
     expect(rows.find((s) => s.id === original.id)).toEqual(original);
-    expect(rows.find((s) => s.id !== original.id)?.fcmToken).toBe(
-      "guest-device",
-    );
+    expect(rows.find((s) => s.id !== original.id)).toMatchObject({
+      fcmToken: "guest-device",
+      appVersion: "1.2.3",
+      platform: "ios",
+    });
   });
 
   it("Apple 재로그인은 기존 연결일을 유지하고 두 폐기 자격정보를 함께 갱신한다", async () => {

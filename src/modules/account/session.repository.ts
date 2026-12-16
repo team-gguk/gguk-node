@@ -18,26 +18,32 @@ export class SessionRepository extends BaseRepository {
     return !identity;
   }
 
-  /** 세션을 교체할 때만 해당 기기의 푸시 토큰을 옮긴다. */
+  /** 세션을 교체할 때만 해당 기기의 푸시 등록 정보를 옮긴다. */
   async create(
     values: { authUid: string; rotatedAt: Date; expiresAt: Date },
     source: SessionSource,
     outerTx?: SessionTransaction,
   ): Promise<AuthSession> {
     const createSession = async (tx: SessionTransaction) => {
-      let fcmToken: string | null = null;
+      let pushRegistration:
+        | Pick<AuthSession, "fcmToken" | "appVersion" | "platform">
+        | undefined;
       if (source !== "new") {
         const sid =
           source === "legacy" ? legacySessionId(values.authUid) : source.sid;
         const [previous] = await tx
           .delete(authSessions)
           .where(eq(authSessions.id, sid))
-          .returning({ fcmToken: authSessions.fcmToken });
-        fcmToken = previous?.fcmToken ?? null;
+          .returning({
+            fcmToken: authSessions.fcmToken,
+            appVersion: authSessions.appVersion,
+            platform: authSessions.platform,
+          });
+        if (previous && previous.fcmToken !== null) pushRegistration = previous;
       }
       const [session] = await tx
         .insert(authSessions)
-        .values({ ...values, fcmToken })
+        .values({ ...values, ...pushRegistration })
         .returning();
       return session;
     };
