@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, jest } from "bun:test";
 import { AppException } from "../../common/exceptions/app.exception";
 import {
   extractInstagramShortcode,
+  resolveInstagramPostUrl,
   shortcodeToMediaId,
 } from "./instagram.util";
 
@@ -89,6 +90,30 @@ describe("extractInstagramShortcode", () => {
     }
 
     expect(fetchCalls).toBe(0);
+  });
+});
+
+describe("resolveInstagramPostUrl", () => {
+  it.each([
+    ["/p/C8EEkozpDHO/?fqnt=tracking", "https://instagram.com/p/C8EEkozpDHO/"],
+    ["https://example.com/p/C8EEkozpDHO/", null],
+  ])("302 목적지 %s를 검증한다", async (location, expected) => {
+    const fetchMock = jest
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(null, { status: 302, headers: { location } }),
+      );
+    try {
+      const share = new URL("https://www.instagram.com/share/G-ekKbghA");
+      expect(await resolveInstagramPostUrl(share.href)).toBe(expected);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        share,
+        expect.objectContaining({ redirect: "manual" }),
+      );
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 });
 

@@ -1,10 +1,50 @@
-import { HttpStatus, Logger } from "@nestjs/common";
+import { BadGatewayException, HttpStatus, Logger } from "@nestjs/common";
 import { AppException } from "../../common/exceptions/app.exception";
+import {
+  isInstagramUrl,
+  normalizeInstagramUrl,
+} from "../../common/instagram/instagram-url.dto";
 import type { ScrapedPost } from "./scraper.type";
 
 export const INSTAGRAM_ORIGIN = "https://www.instagram.com";
 
 const logger = new Logger("InstagramRequest");
+const SHARE_ORIGINS = new Set([INSTAGRAM_ORIGIN, "https://instagram.com"]);
+
+export async function resolveInstagramPostUrl(
+  url: string,
+): Promise<string | null> {
+  if (isInstagramUrl(url)) return normalizeInstagramUrl(url);
+
+  const share = URL.parse(url);
+  if (
+    !share ||
+    !SHARE_ORIGINS.has(share.origin) ||
+    share.username ||
+    share.password ||
+    !/^\/share\/[A-Za-z0-9_-]+\/?$/.test(share.pathname)
+  ) {
+    return null;
+  }
+
+  // shortcut: 첫 리디렉션만 확인한다. 여러 번 이동하는 링크가 확인되면 제한 횟수를 둔다.
+  const response = await fetch(share, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(5_000),
+  });
+  void response.body?.cancel().catch(() => undefined);
+  if (response.status === 429 || response.status >= 500) {
+    throw new BadGatewayException("인스타그램 공유 링크 조회에 실패했습니다.");
+  }
+  if (response.status < 300 || response.status >= 400) return null;
+
+  const location = response.headers.get("location");
+  const post = location && URL.parse(location, share);
+  if (!post || !SHARE_ORIGINS.has(post.origin) || !isInstagramUrl(post.href)) {
+    return null;
+  }
+  return normalizeInstagramUrl(post.href);
+}
 
 /**
  * 세 경로가 공유하는 인스타 요청. 네트워크·타임아웃·비 2xx·본문 읽기 실패를 모두
