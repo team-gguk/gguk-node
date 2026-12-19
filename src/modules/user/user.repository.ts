@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { invalidToken } from "../../infrastructures/auth/token-verifier";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
 import {
@@ -143,10 +143,18 @@ export class UserRepository extends BaseRepository {
         if (!user) throw invalidToken();
       }
       // 같은 기기가 이전에 쓰던 계정이나 세션에서 토큰을 회수한다.
+      // 레거시 대상 행은 아래 upsert에서 기존 토큰과 비교해야 하므로 비우지 않는다.
       await tx
         .update(authSessions)
         .set({ fcmToken: null })
-        .where(eq(authSessions.fcmToken, token));
+        .where(
+          and(
+            eq(authSessions.fcmToken, token),
+            "legacyUserId" in target
+              ? ne(authSessions.id, legacySessionId(authUid))
+              : undefined,
+          ),
+        );
 
       if ("sid" in target) {
         const [session] = await tx
@@ -170,7 +178,17 @@ export class UserRepository extends BaseRepository {
         })
         .onConflictDoUpdate({
           target: authSessions.id,
-          set: { fcmToken: token, appVersion, platform },
+          // 레거시 세션은 계정당 한 행이라 다른 기기가 덮어쓸 수 있다. 값이 생략되면
+          // 같은 토큰일 때만 이전 값을 유지하고, 토큰이 바뀌면 이전 기기의 값을 비운다.
+          set: {
+            fcmToken: token,
+            appVersion:
+              appVersion ??
+              sql`CASE WHEN ${eq(authSessions.fcmToken, token)} THEN ${authSessions.appVersion} ELSE NULL END`,
+            platform:
+              platform ??
+              sql`CASE WHEN ${eq(authSessions.fcmToken, token)} THEN ${authSessions.platform} ELSE NULL END`,
+          },
         });
     });
   }

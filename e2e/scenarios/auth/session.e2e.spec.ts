@@ -337,6 +337,38 @@ describe("세션과 푸시 토큰", () => {
     ]);
   });
 
+  it("구버전 앱 등록은 같은 토큰일 때만 앱 버전과 플랫폼을 유지한다", async () => {
+    const authUid = randomUUID();
+    await db.insert(users).values({ authUid, nickname: "꾹이" });
+    const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
+    const legacyRow = async () => (await find(legacySessionId(authUid)))[0];
+
+    await putToken(authHeaders(authUid), a, {
+      appVersion: "1.2.3",
+      platform: "ios",
+    });
+    await putToken(authHeaders(authUid), a);
+    expect(await legacyRow()).toMatchObject({
+      fcmToken: a,
+      appVersion: "1.2.3",
+      platform: "ios",
+    });
+
+    await putToken(authHeaders(authUid), b, { platform: "android" });
+    expect(await legacyRow()).toMatchObject({
+      fcmToken: b,
+      appVersion: null,
+      platform: "android",
+    });
+
+    await putToken(authHeaders(authUid), c);
+    expect(await legacyRow()).toMatchObject({
+      fcmToken: c,
+      appVersion: null,
+      platform: null,
+    });
+  });
+
   it("동시에 등록해도 모두 성공하고 하나만 남는다", async () => {
     const { authUid, pair, sid } = await issue();
     await db.insert(users).values({ authUid, nickname: "꾹이" });
