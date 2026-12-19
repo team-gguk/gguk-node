@@ -4,6 +4,7 @@ import {
   nicknameSchema,
   registerUserRequestSchema,
   updateProfileRequestSchema,
+  updatePushTokenRequestSchema,
 } from "./user.dto";
 
 describe("nicknameSchema", () => {
@@ -70,5 +71,45 @@ describe("updateProfileRequestSchema", () => {
     expect(
       v.safeParse(updateProfileRequestSchema, { nickname: "새이름" }).success,
     ).toBe(true);
+  });
+});
+
+describe("updatePushTokenRequestSchema", () => {
+  it("구버전 앱처럼 token만 보내도 통과시킨다", () => {
+    const result = v.safeParse(updatePushTokenRequestSchema, { token: "t" });
+    expect(result.success).toBe(true);
+  });
+
+  it("appVersion은 앞뒤 공백을 자르고 1~32자만 허용한다", () => {
+    const ok = v.safeParse(updatePushTokenRequestSchema, {
+      token: "t",
+      appVersion: "  1.2.3  ",
+    });
+    expect(ok.success).toBe(true);
+    if (ok.success) expect(ok.output.appVersion).toBe("1.2.3");
+
+    expect(
+      v.safeParse(updatePushTokenRequestSchema, {
+        token: "t",
+        appVersion: "  ",
+      }).success,
+    ).toBe(false);
+    expect(
+      v.safeParse(updatePushTokenRequestSchema, {
+        token: "t",
+        appVersion: "v".repeat(33),
+      }).success,
+    ).toBe(false);
+  });
+
+  it("platform은 ios 또는 android만 허용한다", () => {
+    expect(
+      v.safeParse(updatePushTokenRequestSchema, { token: "t", platform: "ios" })
+        .success,
+    ).toBe(true);
+    expect(
+      v.safeParse(updatePushTokenRequestSchema, { token: "t", platform: "web" })
+        .success,
+    ).toBe(false);
   });
 });
