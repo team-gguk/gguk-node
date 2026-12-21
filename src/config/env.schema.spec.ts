@@ -116,3 +116,27 @@ describe("Cloud Tasks environment", () => {
     ).toThrow(/APP_ENV=prod/);
   });
 });
+
+describe("IOS_LEGACY_TEAM_IDS", () => {
+  it("선택 사항이다", () => {
+    expect(
+      validateEnv(requiredEnvironment).IOS_LEGACY_TEAM_IDS,
+    ).toBeUndefined();
+  });
+
+  it("쉼표로 나눈 10자 Team ID 목록을 받는다", () => {
+    expect(
+      validateEnv({
+        ...requiredEnvironment,
+        IOS_LEGACY_TEAM_IDS: "D2DRA3F792, ABCDE12345",
+      }).IOS_LEGACY_TEAM_IDS,
+    ).toBe("D2DRA3F792, ABCDE12345");
+  });
+
+  it("10자가 아닌 값을 거부한다", () => {
+    // 오타 난 Team ID는 AASA에 그대로 실려 링크가 조용히 열리지 않는다.
+    expect(() =>
+      validateEnv({ ...requiredEnvironment, IOS_LEGACY_TEAM_IDS: "D2DRA3F79" }),
+    ).toThrow("Invalid environment variables");
+  });
+});

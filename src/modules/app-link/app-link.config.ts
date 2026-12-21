@@ -24,17 +24,32 @@ export class AppLinkConfig {
   /**
    * AASA의 appIDs에 들어갈 `{TeamID}.{BundleID}` 목록.
    * dev/staging 번들이 따로 있으면 전부 포함해야 그 빌드에서도 링크가 열린다.
+   *
+   * 앱 이전 전의 Team ID(IOS_LEGACY_TEAM_IDS)도 함께 싣는다. 예전 팀으로 서명된 설치본은
+   * 업데이트 전까지 예전 접두사로 남아서, 빠뜨리면 그 설치본에서만 링크가 조용히 열리지 않는다.
+   * 현재 팀을 앞에 둔다.
    */
   get appleAppIds(): string[] {
     const teamId = this.configService.get("IOS_TEAM_ID", { infer: true });
     const bundleIds = this.configService.get("IOS_BUNDLE_IDS", { infer: true });
     if (!teamId || !bundleIds) return [];
 
-    return bundleIds
+    const legacyTeamIds = this.list(
+      this.configService.get("IOS_LEGACY_TEAM_IDS", { infer: true }),
+    );
+    const teamIds = [...new Set([teamId, ...legacyTeamIds])];
+    const bundles = this.list(bundleIds);
+
+    return teamIds.flatMap((id) => bundles.map((bundle) => `${id}.${bundle}`));
+  }
+
+  private list(raw: string | undefined): string[] {
+    if (!raw) return [];
+
+    return raw
       .split(",")
-      .map((bundleId) => bundleId.trim())
-      .filter(Boolean)
-      .map((bundleId) => `${teamId}.${bundleId}`);
+      .map((value) => value.trim())
+      .filter(Boolean);
   }
 
   /** Android 패키지명. assetlinks.json과 intent:// 링크의 package= 양쪽에 쓴다. */

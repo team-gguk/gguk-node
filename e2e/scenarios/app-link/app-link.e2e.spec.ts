@@ -72,6 +72,22 @@ describe("GET /.well-known/apple-app-site-association", () => {
     expect(body.applinks.details[0].components).toEqual([{ "/": "/r/*" }]);
   });
 
+  /*
+   * 앱 이전 뒤에도 예전 팀으로 서명된 설치본은 예전 접두사로 남는다. 현재 팀만 실으면
+   * 그 설치본에서 초대 링크가 사파리로 열린다(에러가 나지 않아 알아채기 어렵다).
+   */
+  it("현재 팀과 이전 전 팀의 appID를 함께 싣는다", async () => {
+    const response = await fetch(
+      `${baseUrl}/.well-known/apple-app-site-association`,
+    );
+
+    const body = await response.json();
+    expect(body.applinks.details[0].appIDs).toEqual([
+      "D2DRA3F792.com.mashup.teamMino",
+      "ABCDE12345.com.mashup.teamMino",
+    ]);
+  });
+
   it("Content-Type이 application/json이다", async () => {
     const response = await fetch(
       `${baseUrl}/.well-known/apple-app-site-association`,

@@ -121,6 +121,18 @@ const envSchema = v.pipe(
      */
     IOS_TEAM_ID: v.optional(v.pipe(v.string(), v.length(10))),
     /*
+     * [앱팀 요청] 앱을 다른 팀으로 옮기기 전에 쓰던 iOS Team ID — 쉼표로 여러 개, 각 10자.
+     *
+     * 앱 이전 뒤에는 appID의 접두사가 새 Team ID로 바뀐다. 하지만 예전 팀으로 서명된
+     * 설치본은 업데이트하기 전까지 예전 접두사로 남는다. 그 설치본에서도 초대 링크가
+     * 열리도록 AASA의 appIDs에만 함께 싣는다.
+     *
+     * Apple 로그인의 client secret은 여기 값을 쓰지 않는다. 발급자는 IOS_TEAM_ID 하나다.
+     */
+    IOS_LEGACY_TEAM_IDS: v.optional(
+      v.pipe(v.string(), v.regex(/^\s*[A-Z0-9]{10}(\s*,\s*[A-Z0-9]{10})*\s*$/)),
+    ),
+    /*
      * [앱팀 요청] iOS Bundle ID — 쉼표로 여러 개.
      * dev/staging 번들이 따로 있으면 전부 넣어야 그 빌드에서도 링크가 열린다.
      * 예: com.mashup.teamMino,com.mashup.teamMino.dev
