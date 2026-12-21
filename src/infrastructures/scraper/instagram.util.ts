@@ -22,13 +22,15 @@ export async function resolveInstagramPostUrl(
     !SHARE_ORIGINS.has(share.origin) ||
     share.username ||
     share.password ||
-    !/^\/share\/[A-Za-z0-9_-]+\/?$/.test(share.pathname)
+    !/^\/share\/(?:(?:p|reels?|tv)\/)?[^/?#]+\/?$/.test(share.pathname)
   ) {
     return null;
   }
 
+  const requestUrl = new URL(share.pathname + share.search, INSTAGRAM_ORIGIN);
+
   // shortcut: 첫 리디렉션만 확인한다. 여러 번 이동하는 링크가 확인되면 제한 횟수를 둔다.
-  const response = await fetch(share, {
+  const response = await fetch(requestUrl, {
     redirect: "manual",
     signal: AbortSignal.timeout(5_000),
   });
@@ -39,7 +41,7 @@ export async function resolveInstagramPostUrl(
   if (response.status < 300 || response.status >= 400) return null;
 
   const location = response.headers.get("location");
-  const post = location && URL.parse(location, share);
+  const post = location && URL.parse(location, requestUrl);
   if (!post || !SHARE_ORIGINS.has(post.origin) || !isInstagramUrl(post.href)) {
     return null;
   }

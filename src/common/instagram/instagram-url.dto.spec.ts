@@ -14,6 +14,16 @@ describe("normalizeInstagramUrl", () => {
       "http://m.instagram.com/reel/xyz-9?utm_source=test",
       "https://instagram.com/reel/xyz-9/",
     ],
+    [
+      "username이 포함된 reel",
+      "https://www.instagram.com/lancehedrick/reel/Ddj3qyjN1c3/?igsh=one",
+      "https://instagram.com/reel/Ddj3qyjN1c3/",
+    ],
+    [
+      "username이 포함된 reels",
+      "https://www.instagram.com/user.name/reels/xyz-9",
+      "https://instagram.com/reels/xyz-9/",
+    ],
   ])("%s URL을 canonical deep link로 정규화한다", (_label, url, expected) => {
     expect(normalizeInstagramUrl(url)).toBe(expected);
   });
@@ -27,6 +37,15 @@ describe("normalizeInstagramUrl", () => {
     ["URL 형식이 아닌 값", "not-a-url"],
     ["shortcode 없는 프로필 URL", "https://www.instagram.com/some_user/"],
     ["경로가 없는 홈 URL", "https://www.instagram.com/"],
+    [
+      "게시물 주소처럼 보이는 공유 링크",
+      "https://www.instagram.com/share/reel/abc123/",
+    ],
+    ["스토리 경로", "https://www.instagram.com/stories/reel/abc123/"],
+    [
+      "username이 포함된 /p/ 경로",
+      "https://www.instagram.com/user.name/p/abc123/",
+    ],
     ["자격증명이 포함된 URL", "https://user:pass@instagram.com/p/abc123/"],
     ["비표준 포트가 포함된 URL", "https://instagram.com:8443/p/abc123/"],
     ["지원하지 않는 프로토콜", "ftp://instagram.com/p/abc123/"],
