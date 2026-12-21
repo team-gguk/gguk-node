@@ -24,17 +24,13 @@ export class AppLinkConfig {
   /** 서명된 앱 ID 목록을 우선하고, 미지정 시 기존 방식으로 생성한다. */
   get appleAppIds(): string[] {
     const appIds = this.configService.get("IOS_AASA_APP_IDS", { infer: true });
-    if (appIds) return appIds;
+    if (appIds) return [...new Set(this.list(appIds))];
 
     const teamId = this.configService.get("IOS_TEAM_ID", { infer: true });
     const bundleIds = this.configService.get("IOS_BUNDLE_IDS", { infer: true });
     if (!teamId || !bundleIds) return [];
 
-    return bundleIds
-      .split(",")
-      .map((bundleId) => bundleId.trim())
-      .filter(Boolean)
-      .map((bundleId) => `${teamId}.${bundleId}`);
+    return this.list(bundleIds).map((bundleId) => `${teamId}.${bundleId}`);
   }
 
   /** Android 패키지명. assetlinks.json과 intent:// 링크의 package= 양쪽에 쓴다. */
@@ -78,9 +74,13 @@ export class AppLinkConfig {
     const raw = this.configService.get(key, { infer: true });
     if (!raw) return [];
 
+    return this.list(raw).map((fingerprint) => fingerprint.toUpperCase());
+  }
+
+  private list(raw: string): string[] {
     return raw
       .split(",")
-      .map((fingerprint) => fingerprint.trim().toUpperCase())
+      .map((value) => value.trim())
       .filter(Boolean);
   }
 
@@ -102,10 +102,5 @@ export class AppLinkConfig {
   /** App Store 숫자 ID. 스토어 링크 조립에 쓴다. */
   get appStoreId(): string | undefined {
     return this.configService.get("IOS_APP_STORE_ID", { infer: true });
-  }
-
-  /** iOS 식별자가 준비됐는지. 준비 안 됐으면 `.well-known`을 내보내지 않는다. */
-  get hasApple(): boolean {
-    return this.appleAppIds.length > 0;
   }
 }

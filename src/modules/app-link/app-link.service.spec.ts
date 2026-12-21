@@ -22,7 +22,6 @@ function createService(
     iosScheme: "gguk",
     appStoreId: "1234567890",
     ogImageUrl: "https://gguk.org/img/og.png",
-    hasApple: true,
     ...overrides,
   } as AppLinkConfig;
 
@@ -63,7 +62,7 @@ describe("AppLinkService", () => {
     });
 
     it("iOS 식별자가 없으면 파일을 내보내지 않는다", () => {
-      const service = createService({ hasApple: false, appleAppIds: [] });
+      const service = createService({ appleAppIds: [] });
 
       expect(service.appleAppSiteAssociation()).toBeUndefined();
     });

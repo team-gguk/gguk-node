@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+const appleAppIdPattern = /^[A-Z0-9]{10}\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$/;
+
 const envSchema = v.pipe(
   v.object({
     // Secret Manager 선택과 런타임 역할을 구분하는 배포 환경. Cloud Run은 prod, start:local은 local을 주입한다.
@@ -130,14 +132,8 @@ const envSchema = v.pipe(
     IOS_AASA_APP_IDS: v.optional(
       v.pipe(
         v.string(),
-        v.transform((raw) => [
-          ...new Set(raw.split(",").map((id) => id.trim())),
-        ]),
-        v.array(
-          v.pipe(
-            v.string(),
-            v.regex(/^[A-Z0-9]{10}\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$/),
-          ),
+        v.check((raw) =>
+          raw.split(",").every((id) => appleAppIdPattern.test(id.trim())),
         ),
       ),
     ),

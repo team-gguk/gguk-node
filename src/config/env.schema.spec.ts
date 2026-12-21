@@ -118,16 +118,10 @@ describe("Cloud Tasks environment", () => {
 });
 
 describe("IOS_AASA_APP_IDS", () => {
-  it("공백과 중복을 제거하고 서명된 앱 ID 순서를 유지한다", () => {
-    const { IOS_AASA_APP_IDS } = validateEnv({
-      ...requiredEnvironment,
-      IOS_AASA_APP_IDS:
-        "TEAM000001.com.example.app, TEAM000002.com.example.old-app, TEAM000001.com.example.app",
-    });
-    expect(IOS_AASA_APP_IDS).toEqual([
-      "TEAM000001.com.example.app",
-      "TEAM000002.com.example.old-app",
-    ]);
+  it("유효한 앱 ID 목록을 문자열로 유지한다", () => {
+    const ids = "TEAM000001.com.example.app, TEAM000002.com.example.old-app";
+    const env = validateEnv({ ...requiredEnvironment, IOS_AASA_APP_IDS: ids });
+    expect(env.IOS_AASA_APP_IDS).toBe(ids);
   });
 
   it.each([
