@@ -1,15 +1,12 @@
 import { HttpStatus, Injectable } from "@nestjs/common";
 import { AppException } from "../../common/exceptions/app.exception";
 import {
-  isInstagramUrl,
-  normalizeInstagramUrl,
-} from "../../common/instagram/instagram-url.dto";
-import {
   DEFAULT_PAGE,
   DEFAULT_PAGE_SIZE,
 } from "../../common/pagination/pagination.constant";
 import type { PinExtractionTask } from "../../common/tasks/pin-extraction-task.dto";
 import { isUniqueViolation } from "../../infrastructures/db/db.error";
+import { resolveInstagramPostUrl } from "../../infrastructures/scraper/instagram.util";
 import { TasksService } from "../../infrastructures/tasks/tasks.service";
 import { NotificationService } from "../notification/notification.service";
 import { RoomRepository } from "../room/room.repository";
@@ -93,11 +90,11 @@ export class PinService {
       throw this.notRoomMember();
     }
 
-    if (!isInstagramUrl(input.url)) {
+    const url = await resolveInstagramPostUrl(input.url);
+    if (!url) {
       await this.notifyUnsupportedUrl(userId);
       return;
     }
-    const url = normalizeInstagramUrl(input.url);
 
     const sourceId =
       await this.sourceRepository.ensureActiveInstagramSource(url);

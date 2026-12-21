@@ -2,7 +2,8 @@ import { HttpStatus } from "@nestjs/common";
 import * as v from "valibot";
 import { AppException } from "../exceptions/app.exception";
 
-const SHORTCODE_PATH_REGEX = /^\/(p|reel|reels|tv)\/([A-Za-z0-9_-]+)\/?$/;
+const SHORTCODE_PATH_REGEX =
+  /^\/(?:([A-Za-z0-9._]{1,30})\/)?(p|reels?|tv)\/([A-Za-z0-9_-]+)\/?$/;
 
 export function normalizeInstagramUrl(url: string): string {
   let parsed: URL;
@@ -27,14 +28,16 @@ export function normalizeInstagramUrl(url: string): string {
   }
 
   const match = parsed.pathname.match(SHORTCODE_PATH_REGEX);
-  const route = match?.[1];
-  const shortcode = match?.[2];
+  const username = match?.[1]?.toLowerCase();
+  const route = match?.[2];
+  const shortcode = match?.[3];
   if (
-    (route !== "p" &&
-      route !== "reel" &&
-      route !== "reels" &&
-      route !== "tv") ||
-    shortcode === undefined
+    route === undefined ||
+    shortcode === undefined ||
+    (username !== undefined &&
+      (username === "share" ||
+        username === "stories" ||
+        (route !== "reel" && route !== "reels")))
   ) {
     throw invalidInstagramUrl();
   }
