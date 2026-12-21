@@ -12,7 +12,7 @@
 export type AppleAppSiteAssociation = {
   applinks: {
     details: {
-      /** `{TeamID}.{BundleID}` 형태. dev/staging 번들이 있으면 함께 넣는다. */
+      /** 서명된 앱의 application-identifier 목록. */
       appIDs: string[];
       /** 앱이 가져갈 경로. 초대 링크는 `/r/*` 하나다. */
       components: { "/": string }[];

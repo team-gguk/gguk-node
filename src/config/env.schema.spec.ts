@@ -116,3 +116,30 @@ describe("Cloud Tasks environment", () => {
     ).toThrow(/APP_ENV=prod/);
   });
 });
+
+describe("IOS_AASA_APP_IDS", () => {
+  it("공백과 중복을 제거하고 서명된 앱 ID 순서를 유지한다", () => {
+    const { IOS_AASA_APP_IDS } = validateEnv({
+      ...requiredEnvironment,
+      IOS_AASA_APP_IDS:
+        "TEAM000001.com.example.app, TEAM000002.com.example.old-app, TEAM000001.com.example.app",
+    });
+    expect(IOS_AASA_APP_IDS).toEqual([
+      "TEAM000001.com.example.app",
+      "TEAM000002.com.example.old-app",
+    ]);
+  });
+
+  it.each([
+    "",
+    "TEAM000001.com.example.app,",
+    "TEAM000001.com.example.app,invalid",
+    "TEAM00000.com.example.app",
+    "TEAM000001.com..app",
+    "TEAM000001.com.example.*",
+  ])("잘못된 목록 %s을 거부한다", (value) => {
+    expect(() =>
+      validateEnv({ ...requiredEnvironment, IOS_AASA_APP_IDS: value }),
+    ).toThrow(/IOS_AASA_APP_IDS/);
+  });
+});

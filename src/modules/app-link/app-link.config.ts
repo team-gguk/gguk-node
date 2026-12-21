@@ -21,11 +21,11 @@ export class AppLinkConfig {
     return this.configService.get("APP_WEB_ORIGIN", { infer: true });
   }
 
-  /**
-   * AASA의 appIDs에 들어갈 `{TeamID}.{BundleID}` 목록.
-   * dev/staging 번들이 따로 있으면 전부 포함해야 그 빌드에서도 링크가 열린다.
-   */
+  /** 서명된 앱 ID 목록을 우선하고, 미지정 시 기존 방식으로 생성한다. */
   get appleAppIds(): string[] {
+    const appIds = this.configService.get("IOS_AASA_APP_IDS", { infer: true });
+    if (appIds) return appIds;
+
     const teamId = this.configService.get("IOS_TEAM_ID", { infer: true });
     const bundleIds = this.configService.get("IOS_BUNDLE_IDS", { infer: true });
     if (!teamId || !bundleIds) return [];

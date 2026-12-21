@@ -13,14 +13,14 @@ function createService(
 ) {
   const config = {
     webOrigin: "https://gguk.org",
-    appleAppIds: ["D2DRA3F792.com.mashup.teamMino"],
+    appleAppIds: ["TEAM000001.com.example.app"],
     androidPackageName: "com.mino.gguk",
     androidAppLinks: [
       { packageName: "com.mino.gguk", fingerprints: ["4F:73:8D", "C7:55:56"] },
       { packageName: "com.mino.gguk.qa", fingerprints: ["A1:43:2E"] },
     ],
     iosScheme: "gguk",
-    appStoreId: "6806306129",
+    appStoreId: "1234567890",
     ogImageUrl: "https://gguk.org/img/og.png",
     hasApple: true,
     ...overrides,
@@ -54,7 +54,7 @@ describe("AppLinkService", () => {
         applinks: {
           details: [
             {
-              appIDs: ["D2DRA3F792.com.mashup.teamMino"],
+              appIDs: ["TEAM000001.com.example.app"],
               components: [{ "/": "/r/*" }],
             },
           ],
