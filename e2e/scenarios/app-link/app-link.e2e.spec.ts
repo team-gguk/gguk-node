@@ -69,6 +69,10 @@ describe("GET /.well-known/apple-app-site-association", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body).not.toHaveProperty("data");
+    expect(body.applinks.details[0].appIDs).toEqual([
+      "TEAM000001.com.example.app",
+      "TEAM000002.com.example.app",
+    ]);
     expect(body.applinks.details[0].components).toEqual([{ "/": "/r/*" }]);
   });
 

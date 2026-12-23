@@ -18,13 +18,14 @@ export class AppLinkService {
 
   /** 준비된 iOS 식별자가 없으면 undefined. 컨트롤러가 404로 바꾼다. */
   appleAppSiteAssociation(): AppleAppSiteAssociation | undefined {
-    if (!this.config.hasApple) return undefined;
+    const appIDs = this.config.appleAppIds;
+    if (appIDs.length === 0) return undefined;
 
     return {
       applinks: {
         details: [
           {
-            appIDs: this.config.appleAppIds,
+            appIDs,
             components: [{ "/": INVITE_PATH_COMPONENT }],
           },
         ],

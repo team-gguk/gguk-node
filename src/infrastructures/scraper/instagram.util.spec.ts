@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, jest } from "bun:test";
 import { AppException } from "../../common/exceptions/app.exception";
 import {
   extractInstagramShortcode,
+  resolveInstagramPostUrl,
   shortcodeToMediaId,
 } from "./instagram.util";
 
@@ -89,6 +90,75 @@ describe("extractInstagramShortcode", () => {
     }
 
     expect(fetchCalls).toBe(0);
+  });
+});
+
+describe("resolveInstagramPostUrl", () => {
+  it.each([
+    [
+      "www.instagram.com/share/G-ekKbghA",
+      "/p/C8EEkozpDHO/?fqnt=tracking",
+      "https://instagram.com/p/C8EEkozpDHO/",
+    ],
+    [
+      "instagram.com/share/p/BALv9Ep4YH?igsh=tracking",
+      "/p/DC2konOtSse/",
+      "https://instagram.com/p/DC2konOtSse/",
+    ],
+    [
+      "www.instagram.com/share/reel/_69O6RoGd",
+      "/creator/reel/DB0YWyzPdcX/",
+      "https://instagram.com/reel/DB0YWyzPdcX/",
+    ],
+    [
+      "www.instagram.com/share/reels/token/",
+      "/reels/abc123/",
+      "https://instagram.com/reels/abc123/",
+    ],
+    [
+      "www.instagram.com/share/tv/token!",
+      "/tv/abc123/",
+      "https://instagram.com/tv/abc123/",
+    ],
+    [
+      "www.instagram.com/share/G-ekKbghA",
+      "https://example.com/p/C8EEkozpDHO/",
+      null,
+    ],
+    ["www.instagram.com/share/G-ekKbghA", "/stories/creator/123/", null],
+  ])("%s 공유 링크의 302 목적지 %s를 검증한다", async (input, location, expected) => {
+    const fetchMock = jest
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(null, { status: 302, headers: { location } }),
+      );
+    try {
+      const share = new URL(`https://${input}`);
+      expect(await resolveInstagramPostUrl(share.href)).toBe(expected);
+      share.hostname = "www.instagram.com";
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        share,
+        expect.objectContaining({ redirect: "manual" }),
+      );
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+  it("username이 포함된 reel 주소는 네트워크 조회 없이 정규화한다", async () => {
+    const fetchMock = jest
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("unexpected fetch"));
+    try {
+      expect(
+        await resolveInstagramPostUrl(
+          "https://www.instagram.com/lancehedrick/reel/Ddj3qyjN1c3/",
+        ),
+      ).toBe("https://instagram.com/reel/Ddj3qyjN1c3/");
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 });
 
