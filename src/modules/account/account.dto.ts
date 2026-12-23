@@ -139,5 +139,3 @@ export const noStoreApiHeaders: Record<
     schema: { type: "string", enum: ["no-store"] },
   },
 };
-
-export { errorApiSchema } from "../../common/swagger/error-response";

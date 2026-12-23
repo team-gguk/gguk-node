@@ -25,10 +25,10 @@ import {
 } from "../../common/guards/auth-uid.guard";
 import { readRequestHeader } from "../../common/guards/request-header";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
+import { errorApiSchema } from "../../common/swagger/error-response";
 import { FirebaseTokenVerifier } from "../../infrastructures/auth/firebase-token-verifier";
 import { invalidToken } from "../../infrastructures/auth/token-verifier";
 import {
-  errorApiSchema,
   noStoreApiHeaders,
   okResponseApiSchema,
   type RefreshRequest,

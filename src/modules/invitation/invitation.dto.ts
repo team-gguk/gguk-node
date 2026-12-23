@@ -1,5 +1,4 @@
 import * as v from "valibot";
-import { errorApiSchema } from "../../common/swagger/error-response";
 import { type SchemaObject, toApiSchema } from "../../common/swagger/schema";
 import {
   INVITATION_CODE_LENGTH,
@@ -41,8 +40,6 @@ export const invitationCodeResponseApiSchema: SchemaObject = {
     },
   },
 };
-
-export const errorResponseApiSchema = errorApiSchema();
 
 const avatarApiSchema: SchemaObject = {
   type: "object",

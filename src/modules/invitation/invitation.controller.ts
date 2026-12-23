@@ -12,9 +12,8 @@ import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
 import type { RequestUser } from "../../common/guards/current-user.guard";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
-import { ApiError } from "../../common/swagger/error-response";
+import { ApiError, errorApiSchema } from "../../common/swagger/error-response";
 import {
-  errorResponseApiSchema,
   invitationCodeParamSchema,
   invitationCodeResponseApiSchema,
   invitationPreviewResponseApiSchema,
@@ -55,12 +54,12 @@ export class InvitationController {
     status: 403,
     description:
       "방 멤버가 아니거나 개인방 (NOT_ROOM_MEMBER / PERSONAL_ROOM_NOT_ALLOWED)",
-    schema: errorResponseApiSchema,
+    schema: errorApiSchema("NOT_ROOM_MEMBER", "PERSONAL_ROOM_NOT_ALLOWED"),
   })
   @ApiResponse({
     status: 404,
     description: "방 없음 (ROOM_NOT_FOUND)",
-    schema: errorResponseApiSchema,
+    schema: errorApiSchema("ROOM_NOT_FOUND"),
   })
   createInvitation(
     @CurrentUser() user: RequestUser,
@@ -80,15 +79,16 @@ export class InvitationController {
     description: "방 미리보기",
     schema: invitationPreviewResponseApiSchema,
   })
+  @ApiError(400, "VALIDATION_ERROR")
   @ApiResponse({
     status: 403,
     description: "개인방 (PERSONAL_ROOM_NOT_ALLOWED)",
-    schema: errorResponseApiSchema,
+    schema: errorApiSchema("PERSONAL_ROOM_NOT_ALLOWED"),
   })
   @ApiResponse({
     status: 404,
     description: "초대 없음 (INVITATION_NOT_FOUND)",
-    schema: errorResponseApiSchema,
+    schema: errorApiSchema("INVITATION_NOT_FOUND"),
   })
   previewInvitation(
     @Param("code", new ValibotPipe(invitationCodeParamSchema)) code: string,
@@ -116,17 +116,17 @@ export class InvitationController {
     status: 400,
     description:
       "잘못된 입력 (VALIDATION_ERROR) 또는 코드와 방 불일치 (INVALID_INVITE_CODE)",
-    schema: errorResponseApiSchema,
+    schema: errorApiSchema("VALIDATION_ERROR", "INVALID_INVITE_CODE"),
   })
   @ApiResponse({
     status: 403,
     description: "개인방 (PERSONAL_ROOM_NOT_ALLOWED)",
-    schema: errorResponseApiSchema,
+    schema: errorApiSchema("PERSONAL_ROOM_NOT_ALLOWED"),
   })
   @ApiResponse({
     status: 404,
     description: "초대 없음 (INVITATION_NOT_FOUND)",
-    schema: errorResponseApiSchema,
+    schema: errorApiSchema("INVITATION_NOT_FOUND"),
   })
   async joinRoom(
     @CurrentUser() user: RequestUser,
