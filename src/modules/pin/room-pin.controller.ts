@@ -7,6 +7,7 @@ import {
   Post,
 } from "@nestjs/common";
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiRoomForbidden } from "../../common/decorators/api-room-forbidden.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
 import { AppException } from "../../common/exceptions/app.exception";
@@ -44,7 +45,7 @@ export class RoomPinController {
     description: "장소 추출 작업 등록 완료. 지원하지 않는 링크도 202다.",
   })
   @ApiResponse({ status: 400, schema: errorResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_MEMBER")
   @ApiResponse({ status: 502, schema: errorResponseApiSchema })
   async create(
     @CurrentUser() user: RequestUser,
@@ -52,7 +53,7 @@ export class RoomPinController {
     body: CreateRoomPinsRequest,
   ): Promise<typeof OK> {
     try {
-      await this.pinService.enqueueRoomPins(user.id, body);
+      await this.pinService.enqueueRoomPins(user, body);
     } catch (error) {
       if (error instanceof AppException && error.getStatus() < 500) {
         throw error;

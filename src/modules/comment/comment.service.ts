@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from "@nestjs/common";
 import { AppException } from "../../common/exceptions/app.exception";
 import type { RequestUser } from "../../common/guards/current-user.guard";
+import { assertRoomAccess, type RoomUser } from "../room/room-access";
 import type { CommentListQuery, CreateCommentRequest } from "./comment.dto";
 import { CommentRepository } from "./comment.repository";
 import type { CommentListResponse, CommentResponse } from "./comment.type";
@@ -14,7 +15,7 @@ export class CommentService {
     pinId: string,
     query: CommentListQuery,
   ): Promise<CommentListResponse> {
-    await this.requireMembership(user.id, pinId);
+    await this.requireMembership(user, pinId);
 
     const rows = await this.commentRepository.findActiveComments(
       pinId,
@@ -51,7 +52,7 @@ export class CommentService {
     pinId: string,
     request: CreateCommentRequest,
   ): Promise<CommentResponse> {
-    await this.requireMembership(user.id, pinId);
+    await this.requireMembership(user, pinId);
 
     const comment = await this.commentRepository.create(
       pinId,
@@ -86,7 +87,7 @@ export class CommentService {
     pinId: string,
     commentId: string,
   ): Promise<void> {
-    await this.requireMembership(user.id, pinId);
+    await this.requireMembership(user, pinId);
 
     const comment = await this.commentRepository.findActiveComment(
       pinId,
@@ -122,7 +123,7 @@ export class CommentService {
   }
 
   private async requireMembership(
-    userId: string,
+    user: RoomUser,
     pinId: string,
   ): Promise<void> {
     const pin = await this.commentRepository.findActivePin(pinId);
@@ -136,7 +137,7 @@ export class CommentService {
 
     const isMember = await this.commentRepository.hasActiveMembership(
       pin.roomId,
-      userId,
+      user.id,
     );
     if (!isMember) {
       throw new AppException(
@@ -145,5 +146,6 @@ export class CommentService {
         HttpStatus.FORBIDDEN,
       );
     }
+    assertRoomAccess(user, pin.roomType);
   }
 }

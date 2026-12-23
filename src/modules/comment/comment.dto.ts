@@ -138,11 +138,16 @@ export const unidentifiedUserResponseApiSchema = createErrorResponseApiSchema([
 ]);
 export const notRoomMemberResponseApiSchema = createErrorResponseApiSchema([
   "NOT_ROOM_MEMBER",
+  "SOCIAL_LOGIN_REQUIRED",
 ]);
 export const pinNotFoundResponseApiSchema = createErrorResponseApiSchema([
   "PIN_NOT_FOUND",
 ]);
 export const commentDeleteForbiddenResponseApiSchema =
-  createErrorResponseApiSchema(["NOT_ROOM_MEMBER", "COMMENT_DELETE_FORBIDDEN"]);
+  createErrorResponseApiSchema([
+    "NOT_ROOM_MEMBER",
+    "COMMENT_DELETE_FORBIDDEN",
+    "SOCIAL_LOGIN_REQUIRED",
+  ]);
 export const commentDeleteNotFoundResponseApiSchema =
   createErrorResponseApiSchema(["PIN_NOT_FOUND", "COMMENT_NOT_FOUND"]);

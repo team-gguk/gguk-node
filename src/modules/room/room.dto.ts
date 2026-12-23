@@ -86,7 +86,7 @@ export const listRoomsQuerySchema = v.object({
     v.pipe(
       uuidParamSchema,
       v.description(
-        "장소 UUID. 지정하면 각 방에 hasPlace와 matchedPinId를 함께 반환한다.",
+        "장소 UUID. 지정하면 각 방의 hasPlace와 matchedPinId를 반환한다. 꾹 게스트에게는 개인방에만 두 필드를 포함한다.",
       ),
     ),
   ),
@@ -190,13 +190,15 @@ const roomSummarySchema: SchemaObject = {
     hasPlace: {
       type: "boolean",
       nullable: true,
-      description: "?showHasPlaceId= 지정 시에만 포함",
+      description:
+        "showHasPlaceId로 지정한 장소의 저장 여부. 꾹 게스트의 공동방에서는 생략한다.",
     },
     matchedPinId: {
       type: "string",
       format: "uuid",
       nullable: true,
-      description: "?showHasPlaceId= 지정 시 활성 매칭 핀 UUID, 없으면 null",
+      description:
+        "showHasPlaceId로 지정한 장소의 활성 핀 UUID. 없으면 null이며 꾹 게스트의 공동방에서는 생략한다.",
     },
     users: {
       type: "array",

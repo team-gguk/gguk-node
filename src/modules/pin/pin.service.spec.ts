@@ -9,12 +9,14 @@ import { SourceRepository } from "../source/source.repository";
 import { PinRepository } from "./pin.repository";
 import { PinService } from "./pin.service";
 
+const user = { id: "user-id", canUseSharedRooms: true };
+
 describe("PinService.enqueueRoomPins", () => {
   it("source 저장 결과가 없으면 SOURCE_UPSERT_FAILED를 던지고 enqueue하지 않는다", async () => {
     // given
     const pinRepository = {
       listTargetRoomsWithMembership: jest.fn(async () => [
-        { roomId: "room-id", isMember: true },
+        { roomId: "room-id", type: "shared", isMember: true },
       ]),
     };
     const sourceRepository = {
@@ -39,7 +41,7 @@ describe("PinService.enqueueRoomPins", () => {
     const service = module.get(PinService);
 
     // when
-    const promise = service.enqueueRoomPins("user-id", {
+    const promise = service.enqueueRoomPins(user, {
       url: "https://instagram.com/p/abc123/",
       roomIds: ["room-id"],
     });
@@ -56,7 +58,7 @@ describe("PinService.enqueueRoomPins", () => {
     // given
     const pinRepository = {
       listTargetRoomsWithMembership: jest.fn(async () => [
-        { roomId: "room-id", isMember: true },
+        { roomId: "room-id", type: "shared", isMember: true },
       ]),
     };
     const sourceRepository = {
@@ -81,7 +83,7 @@ describe("PinService.enqueueRoomPins", () => {
     const service = module.get(PinService);
 
     // when
-    await service.enqueueRoomPins("user-id", {
+    await service.enqueueRoomPins(user, {
       url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
       roomIds: ["room-id"],
     });
@@ -107,7 +109,7 @@ describe("PinService.deletePin", () => {
         roomId: "room-id",
         placeId: "place-id",
         sourceId: null,
-        isMember: true,
+        memberRoomType: "shared",
       })),
       softDelete: jest.fn(async () => true),
     };
@@ -127,7 +129,7 @@ describe("PinService.deletePin", () => {
     const service = module.get(PinService);
 
     // when
-    await service.deletePin("user-id", "pin-id");
+    await service.deletePin(user, "pin-id");
 
     // then
     expect(pinRepository.findActiveByIdForUser).toHaveBeenCalledWith(
@@ -159,7 +161,7 @@ describe("PinService.deletePin", () => {
     const service = module.get(PinService);
 
     // when & then
-    const promise = service.deletePin("user-id", "pin-id");
+    const promise = service.deletePin(user, "pin-id");
     await expect(promise).rejects.toBeInstanceOf(AppException);
     await expect(promise).rejects.toMatchObject({
       errorCode: "PIN_NOT_FOUND",
@@ -176,7 +178,7 @@ describe("PinService.deletePin", () => {
         roomId: "room-id",
         placeId: "place-id",
         sourceId: null,
-        isMember: false,
+        memberRoomType: null,
       })),
       softDelete: jest.fn(),
     };
@@ -196,7 +198,7 @@ describe("PinService.deletePin", () => {
     const service = module.get(PinService);
 
     // when & then
-    const promise = service.deletePin("user-id", "pin-id");
+    const promise = service.deletePin(user, "pin-id");
     await expect(promise).rejects.toBeInstanceOf(AppException);
     await expect(promise).rejects.toMatchObject({
       errorCode: "NOT_ROOM_MEMBER",
@@ -213,7 +215,7 @@ describe("PinService.deletePin", () => {
         roomId: "room-id",
         placeId: "place-id",
         sourceId: null,
-        isMember: true,
+        memberRoomType: "shared",
       })),
       softDelete: jest.fn(async () => false),
     };
@@ -233,7 +235,7 @@ describe("PinService.deletePin", () => {
     const service = module.get(PinService);
 
     // when & then
-    const promise = service.deletePin("user-id", "pin-id");
+    const promise = service.deletePin(user, "pin-id");
     await expect(promise).rejects.toBeInstanceOf(AppException);
     await expect(promise).rejects.toMatchObject({
       errorCode: "PIN_NOT_FOUND",

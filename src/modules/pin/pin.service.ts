@@ -10,6 +10,7 @@ import { resolveInstagramPostUrl } from "../../infrastructures/scraper/instagram
 import { TasksService } from "../../infrastructures/tasks/tasks.service";
 import { NotificationService } from "../notification/notification.service";
 import { RoomRepository } from "../room/room.repository";
+import { assertRoomAccess, type RoomUser } from "../room/room-access";
 import { SourceRepository } from "../source/source.repository";
 import {
   type CreateRoomPinsRequest,
@@ -76,12 +77,12 @@ export class PinService {
    * 공유 시트에서 넘어온 링크라 클라이언트가 응답을 띄울 화면이 없다(클라이언트 확정).
    */
   async enqueueRoomPins(
-    userId: string,
+    user: RoomUser,
     input: CreateRoomPinsRequest,
   ): Promise<void> {
     const targetRooms = await this.pinRepository.listTargetRoomsWithMembership(
       input.roomIds,
-      userId,
+      user.id,
     );
     if (
       targetRooms.length !== input.roomIds.length ||
@@ -90,9 +91,11 @@ export class PinService {
       throw this.notRoomMember();
     }
 
+    for (const room of targetRooms) assertRoomAccess(user, room.type);
+
     const url = await resolveInstagramPostUrl(input.url);
     if (!url) {
-      await this.notifyUnsupportedUrl(userId);
+      await this.notifyUnsupportedUrl(user.id);
       return;
     }
 
@@ -108,7 +111,7 @@ export class PinService {
     const task: PinExtractionTask = {
       roomIds: input.roomIds,
       sourceId,
-      createdBy: userId,
+      createdBy: user.id,
       url,
       enqueuedAt: new Date().toISOString(),
     };
@@ -130,28 +133,30 @@ export class PinService {
    * 하나라도 지정되면 offset 기반 페이지네이션한다.
    */
   async listPins(
-    userId: string,
+    user: RoomUser,
     query: ListPinsQuery,
   ): Promise<PinListResponse> {
     // roomId 미지정이면 조회 범위가 내가 속한 방으로 한정되므로 별도 검증이 없다.
-    if (
-      query.roomId &&
-      !(await this.roomRepository.isActiveMember(query.roomId, userId))
-    ) {
-      throw this.notRoomMember();
+    if (query.roomId) {
+      const roomType = await this.roomRepository.findMemberRoomType(
+        query.roomId,
+        user.id,
+      );
+      if (!roomType) throw this.notRoomMember();
+      assertRoomAccess(user, roomType);
     }
 
     const criteria = toPinListCriteria(query);
     const paged = query.page !== undefined || query.pageSize !== undefined;
     if (!paged) {
-      const rows = await this.pinRepository.listForUser(userId, criteria);
+      const rows = await this.pinRepository.listForUser(user, criteria);
       return { data: rows.map(toPinResponse) };
     }
 
     const page = query.page ?? DEFAULT_PAGE;
     const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE;
     // pageSize+1개를 조회해 다음 페이지 존재 여부를 판별한다
-    const rows = await this.pinRepository.listForUser(userId, criteria, {
+    const rows = await this.pinRepository.listForUser(user, criteria, {
       limit: pageSize + 1,
       offset: page * pageSize,
     });
@@ -163,16 +168,15 @@ export class PinService {
 
   /** 장소(핀) 상세. 장소 정보 + 출처 링크 + 저장한 멤버 프로필. */
   async getPinDetail(
-    userId: string,
+    user: RoomUser,
     pinId: string,
   ): Promise<PinDetailResponse> {
-    const row = await this.pinRepository.findDetailForUser(pinId, userId);
+    const row = await this.pinRepository.findDetailForUser(pinId, user.id);
     if (!row) {
       throw this.pinNotFound();
     }
-    if (!row.isMember) {
-      throw this.notRoomMember();
-    }
+    if (!row.memberRoomType) throw this.notRoomMember();
+    assertRoomAccess(user, row.memberRoomType);
 
     return { ...toPinResponse(row), sourceUrl: row.sourceUrl ?? null };
   }
@@ -182,16 +186,16 @@ export class PinService {
    * 대상 방 중 하나라도 같은 장소가 이미 저장돼 있으면 409로 전체 거절한다. (PR 리뷰 확정)
    */
   async duplicatePin(
-    userId: string,
+    user: RoomUser,
     pinId: string,
     input: DuplicatePinRequest,
   ): Promise<void> {
-    const pin = await this.findActivePinForUser(pinId, userId);
+    const pin = await this.findActivePinForUser(pinId, user);
 
     const targetRoomIds = [...new Set(input.roomIds)];
     const targetRooms = await this.pinRepository.listTargetRoomsWithMembership(
       targetRoomIds,
-      userId,
+      user.id,
     );
     if (targetRooms.length !== targetRoomIds.length) {
       throw new AppException(
@@ -208,6 +212,8 @@ export class PinService {
       );
     }
 
+    for (const room of targetRooms) assertRoomAccess(user, room.type);
+
     const hasDuplicate = await this.pinRepository.existsPlaceInRooms(
       targetRoomIds,
       pin.placeId,
@@ -222,7 +228,7 @@ export class PinService {
 
     try {
       const copied = await this.pinRepository.duplicateToRooms(
-        userId,
+        user.id,
         pin,
         targetRoomIds,
       );
@@ -244,9 +250,9 @@ export class PinService {
    * 핀 접근 기록(사용자별). 홈 카드 덱의 묵힘(마지막으로 열어본 시점) 계산과
    * "친구들이 많이 본 곳"(클릭수) 집계의 원천 데이터. append-only.
    */
-  async recordAccess(userId: string, pinId: string): Promise<void> {
-    await this.findActivePinForUser(pinId, userId);
-    if (!(await this.pinRepository.insertAccess(pinId, userId))) {
+  async recordAccess(user: RoomUser, pinId: string): Promise<void> {
+    await this.findActivePinForUser(pinId, user);
+    if (!(await this.pinRepository.insertAccess(pinId, user.id))) {
       throw this.pinNotFound();
     }
   }
@@ -255,22 +261,21 @@ export class PinService {
    * 장소(핀) 삭제. 해당 방에서 핀과 관련 코멘트를 soft delete한다.
    * 방 멤버십을 검증하고, 멤버가 아니면 403, 핀이 없으면 404를 던진다.
    */
-  async deletePin(userId: string, pinId: string): Promise<void> {
-    await this.findActivePinForUser(pinId, userId);
-    const deleted = await this.pinRepository.softDelete(pinId, userId);
+  async deletePin(user: RoomUser, pinId: string): Promise<void> {
+    await this.findActivePinForUser(pinId, user);
+    const deleted = await this.pinRepository.softDelete(pinId, user.id);
     if (!deleted) {
       throw this.pinNotFound();
     }
   }
 
-  private async findActivePinForUser(pinId: string, userId: string) {
-    const pin = await this.pinRepository.findActiveByIdForUser(pinId, userId);
+  private async findActivePinForUser(pinId: string, user: RoomUser) {
+    const pin = await this.pinRepository.findActiveByIdForUser(pinId, user.id);
     if (!pin) {
       throw this.pinNotFound();
     }
-    if (!pin.isMember) {
-      throw this.notRoomMember();
-    }
+    if (!pin.memberRoomType) throw this.notRoomMember();
+    assertRoomAccess(user, pin.memberRoomType);
     return pin;
   }
 

@@ -4,7 +4,7 @@ import {
   HttpStatus,
   Injectable,
 } from "@nestjs/common";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, exists, isNull, sql } from "drizzle-orm";
 import {
   invalidToken,
   TokenVerifier,
@@ -14,6 +14,7 @@ import {
   activeSession,
   authSessions,
 } from "../../modules/account/auth-session.schema";
+import { userIdentities } from "../../modules/account/user-identity.schema";
 import { type UserAvatar, users } from "../../modules/user/user.schema";
 import { RequestContext } from "../context/request-context";
 import { AppException } from "../exceptions/app.exception";
@@ -24,6 +25,7 @@ export type RequestUser = {
   id: string;
   nickname: string;
   avatar: UserAvatar | null;
+  canUseSharedRooms: boolean;
 };
 
 export type RequestWithUser = RequestWithAuthUid & {
@@ -84,11 +86,20 @@ export class CurrentUserGuard implements CanActivate {
         .from(users)
         .where(and(eq(users.authUid, uid), isNull(users.deletedAt)))
         .limit(1);
-      return user;
+      return user && { ...user, canUseSharedRooms: true };
     }
+    // 세션 교환 후에도 기존 공동방 멤버십은 남아 있다. 현재 연결된 소셜 계정으로
+    // 이용 권한을 판단해야 다른 기기에서 로그인한 경우도 즉시 반영된다.
+    const identity = db
+      .select({ one: sql`1` })
+      .from(userIdentities)
+      .where(eq(userIdentities.authUid, uid));
     // 세션과 프로필을 한 번에 조회한다. LEFT JOIN으로 폐기된 세션과 등록 전 상태를 구분한다.
     const [session] = await db
-      .select({ user: profile })
+      .select({
+        user: profile,
+        canUseSharedRooms: sql<boolean>`${exists(identity)}`,
+      })
       .from(authSessions)
       .leftJoin(
         users,
@@ -97,6 +108,11 @@ export class CurrentUserGuard implements CanActivate {
       .where(activeSession(uid, sid))
       .limit(1);
     if (!session) throw invalidToken();
-    return session.user;
+    return (
+      session.user && {
+        ...session.user,
+        canUseSharedRooms: session.canUseSharedRooms,
+      }
+    );
   }
 }
