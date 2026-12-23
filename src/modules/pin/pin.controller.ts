@@ -8,6 +8,7 @@ import {
   Post,
 } from "@nestjs/common";
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiRoomForbidden } from "../../common/decorators/api-room-forbidden.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
 import type { RequestUser } from "../../common/guards/current-user.guard";
@@ -41,16 +42,16 @@ export class PinController {
   @ApiOperation({
     summary: "핀 목록 조회",
     description:
-      "roomId 지정 시 해당 방, 미지정 시 요청 유저의 모든 활성 방 핀 목록(좌표 포함). 5종 정렬(all, ggukPick, latest, distance, commented) 및 3종 카테고리 필터(all, cafe, restaurant) 지원. page/pageSize 미지정 시 전체 반환(지도 전체 보기), 지정 시 offset 페이지네이션.",
+      "roomId 지정 시 해당 방, 미지정 시 이용 가능한 활성 방의 핀 목록(좌표 포함). 꾹 게스트는 개인방만 조회할 수 있다. 5종 정렬(all, ggukPick, latest, distance, commented) 및 3종 카테고리 필터(all, cafe, restaurant) 지원. page/pageSize 미지정 시 전체 반환(지도 전체 보기), 지정 시 offset 페이지네이션.",
   })
   @ApiResponse({ status: 200, schema: pinListResponseApiSchema })
   @ApiResponse({ status: 400, schema: errorResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_MEMBER")
   listPins(
     @CurrentUser() user: RequestUser,
     @QuerySchema(listPinsQuerySchema) query: ListPinsQuery,
   ): Promise<PinListResponse> {
-    return this.pinService.listPins(user.id, query);
+    return this.pinService.listPins(user, query);
   }
 
   @Get(":pinId")
@@ -60,13 +61,13 @@ export class PinController {
   })
   @ApiError(400, "VALIDATION_ERROR")
   @ApiResponse({ status: 200, schema: pinDetailResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_MEMBER")
   @ApiResponse({ status: 404, schema: errorResponseApiSchema })
   getPinDetail(
     @CurrentUser() user: RequestUser,
     @Param("pinId", new ValibotPipe(uuidParamSchema)) pinId: string,
   ): Promise<PinDetailResponse> {
-    return this.pinService.getPinDetail(user.id, pinId);
+    return this.pinService.getPinDetail(user, pinId);
   }
 
   @Post(":pinId/duplicate")
@@ -80,7 +81,7 @@ export class PinController {
   @ApiError(400, "VALIDATION_ERROR")
   @ApiError(404, "PIN_NOT_FOUND", "ROOM_NOT_FOUND")
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_MEMBER")
   @ApiResponse({
     status: 409,
     description: "DUPLICATE_PIN_IN_ROOM",
@@ -92,7 +93,7 @@ export class PinController {
     @Body(new ValibotPipe(duplicatePinRequestSchema))
     body: DuplicatePinRequest,
   ): Promise<typeof OK> {
-    await this.pinService.duplicatePin(user.id, pinId, body);
+    await this.pinService.duplicatePin(user, pinId, body);
     return OK;
   }
 
@@ -106,12 +107,12 @@ export class PinController {
   @ApiError(400, "VALIDATION_ERROR")
   @ApiError(404, "PIN_NOT_FOUND")
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_MEMBER")
   async recordAccess(
     @CurrentUser() user: RequestUser,
     @Param("pinId", new ValibotPipe(uuidParamSchema)) pinId: string,
   ): Promise<typeof OK> {
-    await this.pinService.recordAccess(user.id, pinId);
+    await this.pinService.recordAccess(user, pinId);
     return OK;
   }
 
@@ -124,13 +125,13 @@ export class PinController {
   })
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   @ApiResponse({ status: 400, schema: errorResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_MEMBER")
   @ApiResponse({ status: 404, schema: errorResponseApiSchema })
   async deletePin(
     @CurrentUser() user: RequestUser,
     @Param("pinId", new ValibotPipe(uuidParamSchema)) pinId: string,
   ): Promise<typeof OK> {
-    await this.pinService.deletePin(user.id, pinId);
+    await this.pinService.deletePin(user, pinId);
     return OK;
   }
 }

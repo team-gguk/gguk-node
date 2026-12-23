@@ -9,6 +9,7 @@ import {
   Put,
 } from "@nestjs/common";
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiRoomForbidden } from "../../common/decorators/api-room-forbidden.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
 import type { RequestUser } from "../../common/guards/current-user.guard";
@@ -59,18 +60,21 @@ export class RoomController {
   @ApiBody({ schema: createRoomRequestApiSchema })
   @ApiError(400, "VALIDATION_ERROR")
   @ApiResponse({ status: 201, schema: roomResponseApiSchema })
+  @ApiRoomForbidden()
   createRoom(
     @CurrentUser() user: RequestUser,
     @Body(new ValibotPipe(createRoomRequestSchema)) body: CreateRoomRequest,
   ): Promise<RoomResponse> {
-    return this.roomService.createRoom(user.id, body);
+    return this.roomService.createRoom(user, body);
   }
 
   @Get()
   @ApiOperation({
     summary: "내가 속한 방 목록",
     description:
-      "나간 방은 제외. ?showHasPlaceId=로 장소 저장 여부 및 매칭 핀 ID, ?showUsers=true로 멤버 목록 포함.",
+      "참여 중인 방만 반환한다. 꾹 게스트도 기존 공동방의 썸네일과 멤버 목록(?showUsers=true)을 볼 수 있다. " +
+      "게스트가 ?showHasPlaceId=를 지정하면 개인방에만 hasPlace와 matchedPinId를 포함한다. " +
+      "공동방 상세, 홈 카드, 핀 조회는 소셜 로그인 후에 가능하다.",
   })
   @ApiResponse({ status: 200, schema: roomListResponseApiSchema })
   @ApiResponse({
@@ -83,7 +87,7 @@ export class RoomController {
     @CurrentUser() user: RequestUser,
     @QuerySchema(listRoomsQuerySchema) query: ListRoomsQuery,
   ): Promise<RoomSummaryResponse[]> {
-    return this.roomService.listRooms(user.id, query);
+    return this.roomService.listRooms(user, query);
   }
 
   @Get(":roomId")
@@ -94,13 +98,13 @@ export class RoomController {
   })
   @ApiError(400, "VALIDATION_ERROR")
   @ApiResponse({ status: 200, schema: roomDetailResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_MEMBER")
   @ApiResponse({ status: 404, schema: errorResponseApiSchema })
   getRoomDetail(
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(uuidParamSchema)) roomId: string,
   ): Promise<RoomDetailResponse> {
-    return this.roomService.getRoomDetail(user.id, roomId);
+    return this.roomService.getRoomDetail(user, roomId);
   }
 
   @Patch(":roomId")
@@ -112,13 +116,13 @@ export class RoomController {
   @ApiError(400, "VALIDATION_ERROR")
   @ApiError(404, "ROOM_NOT_FOUND")
   @ApiResponse({ status: 200, schema: roomResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_OWNER", "PERSONAL_ROOM_NOT_ALLOWED")
   updateRoom(
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(uuidParamSchema)) roomId: string,
     @Body(new ValibotPipe(updateRoomRequestSchema)) body: UpdateRoomRequest,
   ): Promise<RoomResponse> {
-    return this.roomService.updateRoom(user.id, roomId, body);
+    return this.roomService.updateRoom(user, roomId, body);
   }
 
   @Put(":roomId/owner")
@@ -130,25 +134,25 @@ export class RoomController {
   @ApiError(404, "ROOM_NOT_FOUND")
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   @ApiResponse({ status: 400, schema: errorResponseApiSchema })
-  @ApiResponse({ status: 403, schema: errorResponseApiSchema })
+  @ApiRoomForbidden("NOT_ROOM_OWNER", "PERSONAL_ROOM_NOT_ALLOWED")
   async transferOwner(
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(uuidParamSchema)) roomId: string,
     @Body(new ValibotPipe(transferOwnerRequestSchema))
     body: TransferOwnerRequest,
   ): Promise<typeof OK> {
-    await this.roomService.transferOwner(user.id, roomId, body);
+    await this.roomService.transferOwner(user, roomId, body);
     return OK;
   }
 
   @Delete(":roomId/members/me")
+  @ApiRoomForbidden("NOT_ROOM_MEMBER", "PERSONAL_ROOM_NOT_ALLOWED")
   @ApiOperation({
     summary: "방 나가기",
     description:
       "일반 멤버는 나가기. 방장+다른 멤버 존재 시 409(위임 선행). 방장+마지막 멤버면 방 삭제.",
   })
   @ApiError(400, "VALIDATION_ERROR")
-  @ApiError(403, "NOT_ROOM_MEMBER", "PERSONAL_ROOM_NOT_ALLOWED")
   @ApiError(404, "ROOM_NOT_FOUND")
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   @ApiResponse({
@@ -160,24 +164,24 @@ export class RoomController {
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(uuidParamSchema)) roomId: string,
   ): Promise<typeof OK> {
-    await this.roomService.leaveRoom(user.id, roomId);
+    await this.roomService.leaveRoom(user, roomId);
     return OK;
   }
 
   @Get(":roomId/members")
+  @ApiRoomForbidden("NOT_ROOM_MEMBER")
   @ApiOperation({
     summary: "방 멤버 목록 (방장 위임 대상 선택 모달용)",
     description:
       "정렬: 최근에 장소를 저장한 멤버가 먼저, 핀 없는 멤버는 가입순으로 뒤. 방 목록 ?showUsers=true의 users에도 동일 적용.",
   })
   @ApiError(400, "VALIDATION_ERROR")
-  @ApiError(403, "NOT_ROOM_MEMBER")
   @ApiError(404, "ROOM_NOT_FOUND")
   @ApiResponse({ status: 200, schema: roomMemberListResponseApiSchema })
   listMembers(
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(uuidParamSchema)) roomId: string,
   ): Promise<RoomMemberResponse[]> {
-    return this.roomService.listMembers(user.id, roomId);
+    return this.roomService.listMembers(user, roomId);
   }
 }

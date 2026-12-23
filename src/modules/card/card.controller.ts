@@ -1,5 +1,6 @@
 import { Controller, Get, Param } from "@nestjs/common";
 import { ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiRoomForbidden } from "../../common/decorators/api-room-forbidden.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
 import type { RequestUser } from "../../common/guards/current-user.guard";
@@ -36,16 +37,12 @@ export class CardController {
       "방 ID나 쿼리 값이 잘못됐거나 sort=nearby에서 좌표 누락 (VALIDATION_ERROR)",
     schema: errorApiSchema("VALIDATION_ERROR"),
   })
-  @ApiResponse({
-    status: 403,
-    description: "방의 멤버가 아님 (NOT_ROOM_MEMBER)",
-    schema: errorApiSchema("NOT_ROOM_MEMBER"),
-  })
+  @ApiRoomForbidden("NOT_ROOM_MEMBER")
   listCards(
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(uuidParamSchema)) roomId: string,
     @QuerySchema(listCardsQuerySchema) query: ListCardsQuery,
   ): Promise<CardListResponse> {
-    return this.cardService.listCards(user.id, roomId, query);
+    return this.cardService.listCards(user, roomId, query);
   }
 }

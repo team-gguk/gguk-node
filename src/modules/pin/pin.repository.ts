@@ -3,8 +3,9 @@ import { and, asc, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
 import { places } from "../place/place.schema";
 import { distanceToPlace } from "../place/place.sql";
-import { rooms } from "../room/room.schema";
+import { type RoomType, rooms } from "../room/room.schema";
 import { lockMemberRooms } from "../room/room.transaction";
+import type { RoomUser } from "../room/room-access";
 import { roomMembers } from "../room/room-member.schema";
 import { sources } from "../source/source.schema";
 import { users } from "../user/user.schema";
@@ -46,7 +47,7 @@ export class PinRepository extends BaseRepository {
    * limit 미지정 시 전체를 반환한다.
    */
   async listForUser(
-    userId: string,
+    user: RoomUser,
     criteria: PinListCriteria,
     range?: { limit: number; offset: number },
   ): Promise<PinJoinRow[]> {
@@ -68,14 +69,16 @@ export class PinRepository extends BaseRepository {
         and(
           criteria.scope.type === "room"
             ? eq(pins.roomId, criteria.scope.roomId)
-            : exists(this.memberOfPinRoomSubquery(userId)),
+            : exists(
+                this.memberOfPinRoomSubquery(user.id, !user.canUseSharedRooms),
+              ),
           isNull(pins.deletedAt),
           criteria.categoryGroup
             ? eq(places.categoryGroup, criteria.categoryGroup)
             : undefined,
         ),
       )
-      .orderBy(...this.orderBy(criteria.sort, userId));
+      .orderBy(...this.orderBy(criteria.sort, user.id));
 
     if (!range) {
       return await query;
@@ -113,7 +116,11 @@ export class PinRepository extends BaseRepository {
     pinId: string,
     userId: string,
   ): Promise<
-    (PinJoinRow & { sourceUrl: string | null; isMember: boolean }) | undefined
+    | (PinJoinRow & {
+        sourceUrl: string | null;
+        memberRoomType: RoomType | null;
+      })
+    | undefined
   > {
     const [row] = await this.db
       .select({
@@ -123,7 +130,7 @@ export class PinRepository extends BaseRepository {
         author: PIN_AUTHOR_COLUMNS,
         commentCount: activeCommentCount().mapWith(Number).as("comment_count"),
         sourceUrl: sources.originalUrl,
-        isMember: sql<boolean>`${exists(this.memberOfPinRoomSubquery(userId))}`,
+        memberRoomType: sql<RoomType | null>`(${this.memberOfPinRoomSubquery(userId)})`,
       })
       .from(pins)
       .innerJoin(
@@ -141,12 +148,12 @@ export class PinRepository extends BaseRepository {
   }
 
   /**
-   * 요청 유저가 활성 방(deleted 제외)의 활성 멤버인지 — 본 쿼리에 흡수하는 exists 서브쿼리.
-   * raw sql 템플릿은 컬럼을 비정규화로 렌더링해 상관 참조가 깨지므로 쿼리 빌더로 만든다.
+   * 활성 멤버십은 방·유저별 하나다. 단건은 방 타입(비멤버는 null)을 받고,
+   * 통합 목록은 접근 가능한 방만 페이지네이션 전에 EXISTS로 거른다.
    */
-  private memberOfPinRoomSubquery(userId: string) {
+  private memberOfPinRoomSubquery(userId: string, personalOnly = false) {
     return this.db
-      .select({ one: sql`1` })
+      .select({ type: rooms.type })
       .from(roomMembers)
       .innerJoin(
         rooms,
@@ -155,6 +162,7 @@ export class PinRepository extends BaseRepository {
       .where(
         and(
           eq(roomMembers.roomId, pins.roomId),
+          personalOnly ? eq(rooms.type, "personal") : undefined,
           eq(roomMembers.userId, userId),
           isNull(roomMembers.deletedAt),
         ),
@@ -173,7 +181,7 @@ export class PinRepository extends BaseRepository {
         placeId: pins.placeId,
         sourceId: pins.sourceId,
         images: pins.images,
-        isMember: sql<boolean>`${exists(this.memberOfPinRoomSubquery(userId))}`,
+        memberRoomType: sql<RoomType | null>`(${this.memberOfPinRoomSubquery(userId)})`,
       })
       .from(pins)
       .where(and(eq(pins.id, pinId), isNull(pins.deletedAt)))
@@ -189,6 +197,7 @@ export class PinRepository extends BaseRepository {
     return await this.db
       .select({
         roomId: rooms.id,
+        type: rooms.type,
         isMember: sql<boolean>`${exists(
           this.db
             .select({ one: sql`1` })

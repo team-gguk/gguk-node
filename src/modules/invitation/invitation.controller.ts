@@ -8,6 +8,7 @@ import {
   Post,
 } from "@nestjs/common";
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiRoomForbidden } from "../../common/decorators/api-room-forbidden.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
 import type { RequestUser } from "../../common/guards/current-user.guard";
@@ -50,12 +51,7 @@ export class InvitationController {
     description: "초대 코드 (기존 초대가 있으면 같은 값)",
     schema: invitationCodeResponseApiSchema,
   })
-  @ApiResponse({
-    status: 403,
-    description:
-      "방 멤버가 아니거나 개인방 (NOT_ROOM_MEMBER / PERSONAL_ROOM_NOT_ALLOWED)",
-    schema: errorApiSchema("NOT_ROOM_MEMBER", "PERSONAL_ROOM_NOT_ALLOWED"),
-  })
+  @ApiRoomForbidden("NOT_ROOM_MEMBER", "PERSONAL_ROOM_NOT_ALLOWED")
   @ApiResponse({
     status: 404,
     description: "방 없음 (ROOM_NOT_FOUND)",
@@ -65,7 +61,7 @@ export class InvitationController {
     @CurrentUser() user: RequestUser,
     @Param("roomId", new ValibotPipe(roomIdParamSchema)) roomId: string,
   ): Promise<InvitationCodeResponse> {
-    return this.invitationService.create(user.id, roomId);
+    return this.invitationService.create(user, roomId);
   }
 
   @Get("invitations/:code")
@@ -118,11 +114,7 @@ export class InvitationController {
       "잘못된 입력 (VALIDATION_ERROR) 또는 코드와 방 불일치 (INVALID_INVITE_CODE)",
     schema: errorApiSchema("VALIDATION_ERROR", "INVALID_INVITE_CODE"),
   })
-  @ApiResponse({
-    status: 403,
-    description: "개인방 (PERSONAL_ROOM_NOT_ALLOWED)",
-    schema: errorApiSchema("PERSONAL_ROOM_NOT_ALLOWED"),
-  })
+  @ApiRoomForbidden("PERSONAL_ROOM_NOT_ALLOWED")
   @ApiResponse({
     status: 404,
     description: "초대 없음 (INVITATION_NOT_FOUND)",
@@ -133,12 +125,7 @@ export class InvitationController {
     @Param("roomId", new ValibotPipe(roomIdParamSchema)) roomId: string,
     @Body(new ValibotPipe(joinRoomRequestSchema)) body: JoinRoomRequest,
   ): Promise<{ ok: true }> {
-    await this.invitationService.join(
-      user.id,
-      user.nickname,
-      roomId,
-      body.inviteCode,
-    );
+    await this.invitationService.join(user, roomId, body.inviteCode);
     return { ok: true };
   }
 }
