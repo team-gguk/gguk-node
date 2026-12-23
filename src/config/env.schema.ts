@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+const appleAppIdPattern = /^[A-Z0-9]{10}\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*$/;
+
 const envSchema = v.pipe(
   v.object({
     // Secret Manager 선택과 런타임 역할을 구분하는 배포 환경. Cloud Run은 prod, start:local은 local을 주입한다.
@@ -50,7 +52,7 @@ const envSchema = v.pipe(
      * ── 소셜 로그인 ─────────────────────────────────────────────────────
      *
      * 아직 구현하지 않은 값은 optional이다. 구현하면서 필수로 바꾼다.
-     * Apple의 aud와 team id는 위의 IOS_BUNDLE_IDS, IOS_TEAM_ID를 쓴다.
+     * Apple 로그인은 IOS_BUNDLE_IDS와 IOS_TEAM_ID를 쓴다.
      */
     // 꾹 access 토큰(HS256) 서명 키
     AUTH_ACCESS_TOKEN_SECRET: v.pipe(v.string(), v.minLength(32)),
@@ -117,15 +119,24 @@ const envSchema = v.pipe(
     ),
     /*
      * [앱팀 요청] iOS Team ID — 10자.
-     * Apple Developer > Membership. AASA의 appIDs 앞부분이 된다.
+     * Apple Developer > Membership. AASA 목록을 생략하면 접두사로 쓴다.
      */
     IOS_TEAM_ID: v.optional(v.pipe(v.string(), v.length(10))),
     /*
      * [앱팀 요청] iOS Bundle ID — 쉼표로 여러 개.
-     * dev/staging 번들이 따로 있으면 전부 넣어야 그 빌드에서도 링크가 열린다.
-     * 예: com.mashup.teamMino,com.mashup.teamMino.dev
+     * Apple 로그인에서 허용할 번들을 지정한다.
+     * 예: com.example.app,com.example.app.dev
      */
     IOS_BUNDLE_IDS: v.optional(v.pipe(v.string(), v.minLength(1))),
+    // 앱 이전 시 구버전과 새 버전의 application-identifier를 AASA에 함께 싣는다.
+    IOS_AASA_APP_IDS: v.optional(
+      v.pipe(
+        v.string(),
+        v.check((raw) =>
+          raw.split(",").every((id) => appleAppIdPattern.test(id.trim())),
+        ),
+      ),
+    ),
     /*
      * [앱팀 요청] App Store 숫자 ID. App Store Connect에 앱을 등록하면 발급된다.
      * 랜딩의 "App Store에서 받기" 링크에만 쓴다.

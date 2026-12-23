@@ -26,7 +26,7 @@ const GOOGLE_ISSUER = "https://accounts.google.com";
 const KAKAO_ISSUER = "https://kauth.kakao.com";
 const KAKAO_NATIVE_APP_KEY = "kakao-native-app-key";
 const APPLE_ISSUER = "https://appleid.apple.com";
-const APPLE_BUNDLE_ID = "com.mashup.teamMino";
+const APPLE_BUNDLE_ID = "com.example.app";
 const APPLE_TEAM_ID = "ABCDE12345";
 const APPLE_KEY_ID = "FGHIJ67890";
 
