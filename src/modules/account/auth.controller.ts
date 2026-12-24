@@ -25,10 +25,10 @@ import {
 } from "../../common/guards/auth-uid.guard";
 import { readRequestHeader } from "../../common/guards/request-header";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
+import { errorApiSchema } from "../../common/swagger/error-response";
 import { FirebaseTokenVerifier } from "../../infrastructures/auth/firebase-token-verifier";
 import { invalidToken } from "../../infrastructures/auth/token-verifier";
 import {
-  errorApiSchema,
   noStoreApiHeaders,
   okResponseApiSchema,
   type RefreshRequest,
@@ -142,6 +142,11 @@ export class AuthController {
     status: 502,
     description: "소셜 제공자 일시 장애 (PROVIDER_UNAVAILABLE)",
     schema: errorApiSchema("PROVIDER_UNAVAILABLE"),
+  })
+  @ApiResponse({
+    status: 500,
+    description: "로그인 처리 중 서버 오류 (INTERNAL_SERVER_ERROR)",
+    schema: errorApiSchema("INTERNAL_SERVER_ERROR"),
   })
   login(
     @Body(new ValibotPipe(socialCredentialSchema)) body: SocialCredential,

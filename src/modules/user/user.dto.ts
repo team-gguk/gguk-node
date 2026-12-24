@@ -1,7 +1,10 @@
-import { toJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
 import { COLOR_KEYS } from "../../common/colors/color.constant";
-import type { SchemaObject } from "../../common/swagger/schema";
+import {
+  type SchemaObject,
+  toApiSchema,
+  toPatchApiSchema,
+} from "../../common/swagger/schema";
 import { identityApiSchema } from "../account/account.dto";
 
 /** 닉네임 정책: 공백 포함 한글/영문 2~15자, 특수문자 불가 (PR 리뷰 확정) */
@@ -66,20 +69,17 @@ export type UpdatePushTokenRequest = v.InferOutput<
   typeof updatePushTokenRequestSchema
 >;
 
-export const registerUserRequestApiSchema = toJsonSchema(
+export const registerUserRequestApiSchema = toApiSchema(
   registerUserRequestSchema,
-  { errorMode: "ignore" },
-) as SchemaObject;
+);
 
-export const updateProfileRequestApiSchema = toJsonSchema(
+export const updateProfileRequestApiSchema = toPatchApiSchema(
   updateProfileRequestSchema,
-  { errorMode: "ignore" },
-) as SchemaObject;
+);
 
-export const updatePushTokenRequestApiSchema = toJsonSchema(
+export const updatePushTokenRequestApiSchema = toApiSchema(
   updatePushTokenRequestSchema,
-  { errorMode: "ignore" },
-) as SchemaObject;
+);
 
 const userSchema: SchemaObject = {
   type: "object",

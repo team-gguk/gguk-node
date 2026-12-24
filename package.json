@@ -53,6 +53,7 @@
     "valibot": "^1.4.1"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "13.1.0",
     "@biomejs/biome": "^2.4.15",
     "@commitlint/cli": "^21.2.3",
     "@commitlint/config-conventional": "^21.2.3",

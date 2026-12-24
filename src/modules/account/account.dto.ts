@@ -1,6 +1,5 @@
-import { toJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
-import type { SchemaObject } from "../../common/swagger/schema";
+import { type SchemaObject, toApiSchema } from "../../common/swagger/schema";
 
 export const IDENTITY_PROVIDERS = ["google", "apple", "kakao"] as const;
 export type IdentityProvider = (typeof IDENTITY_PROVIDERS)[number];
@@ -42,13 +41,9 @@ export const providerParamSchema = v.picklist(
   "provider는 google, apple, kakao 중 하나여야 합니다.",
 );
 
-export const socialCredentialApiSchema = toJsonSchema(socialCredentialSchema, {
-  errorMode: "ignore",
-}) as SchemaObject;
+export const socialCredentialApiSchema = toApiSchema(socialCredentialSchema);
 
-export const refreshRequestApiSchema = toJsonSchema(refreshRequestSchema, {
-  errorMode: "ignore",
-}) as SchemaObject;
+export const refreshRequestApiSchema = toApiSchema(refreshRequestSchema);
 
 export const socialCredentialApiExamples = {
   google: { value: { provider: "google", idToken: "example.google.id" } },
@@ -144,14 +139,3 @@ export const noStoreApiHeaders: Record<
     schema: { type: "string", enum: ["no-store"] },
   },
 };
-
-/** 엔드포인트별로 나올 수 있는 errorCode를 enum으로 좁혀 문서화한다. */
-export function errorApiSchema(...errorCodes: string[]): SchemaObject {
-  return {
-    type: "object",
-    properties: {
-      errorCode: { type: "string", enum: errorCodes, example: errorCodes[0] },
-      message: { type: "string" },
-    },
-  };
-}

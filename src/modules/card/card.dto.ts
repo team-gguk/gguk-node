@@ -124,11 +124,3 @@ export const cardListResponseApiSchema: SchemaObject = {
     },
   },
 };
-
-export const errorResponseApiSchema: SchemaObject = {
-  type: "object",
-  properties: {
-    errorCode: { type: "string", example: "NOT_ROOM_MEMBER" },
-    message: { type: "string" },
-  },
-};

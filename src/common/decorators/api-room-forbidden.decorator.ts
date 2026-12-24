@@ -1,5 +1,5 @@
 import { ApiResponse } from "@nestjs/swagger";
-import { errorApiSchema } from "../../modules/account/account.dto";
+import { errorApiSchema } from "../swagger/error-response";
 
 /** 공동방 이용 시 기존 방별 권한 오류와 로그인 안내를 함께 문서화한다. */
 export function ApiRoomForbidden(...codes: string[]) {

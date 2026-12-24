@@ -11,8 +11,8 @@ import { RequireAuthUid } from "../../common/decorators/require-auth-uid.decorat
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
 import { SessionId } from "../../common/decorators/session-id.decorator";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
+import { errorApiSchema } from "../../common/swagger/error-response";
 import {
-  errorApiSchema,
   IDENTITY_PROVIDERS,
   type IdentityProvider,
   identityResponseApiSchema,

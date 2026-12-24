@@ -133,9 +133,6 @@ function createErrorResponseApiSchema(
 export const validationErrorResponseApiSchema = createErrorResponseApiSchema([
   "VALIDATION_ERROR",
 ]);
-export const unidentifiedUserResponseApiSchema = createErrorResponseApiSchema([
-  "UNIDENTIFIED_USER",
-]);
 export const notRoomMemberResponseApiSchema = createErrorResponseApiSchema([
   "NOT_ROOM_MEMBER",
   "SOCIAL_LOGIN_REQUIRED",

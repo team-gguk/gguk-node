@@ -14,6 +14,7 @@ import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { RequireCurrentUser } from "../../common/decorators/require-current-user.decorator";
 import type { RequestUser } from "../../common/guards/current-user.guard";
 import { ValibotPipe } from "../../common/pipes/valibot.pipe";
+import { ApiError } from "../../common/swagger/error-response";
 import { QuerySchema } from "../../common/swagger/query-schema.decorator";
 import {
   type CreateRoomRequest,
@@ -57,6 +58,7 @@ export class RoomController {
     description: "생성자가 방장(owner)이 된다.",
   })
   @ApiBody({ schema: createRoomRequestApiSchema })
+  @ApiError(400, "VALIDATION_ERROR")
   @ApiResponse({ status: 201, schema: roomResponseApiSchema })
   @ApiRoomForbidden()
   createRoom(
@@ -94,6 +96,7 @@ export class RoomController {
     description:
       "방 정보 + 핀 수·멤버 수 메타. 핀 목록은 GET /api/v1/pins?roomId=로 별도 조회.",
   })
+  @ApiError(400, "VALIDATION_ERROR")
   @ApiResponse({ status: 200, schema: roomDetailResponseApiSchema })
   @ApiRoomForbidden("NOT_ROOM_MEMBER")
   @ApiResponse({ status: 404, schema: errorResponseApiSchema })
@@ -110,6 +113,8 @@ export class RoomController {
     description: "개인방은 편집 대상이 아니다(403 PERSONAL_ROOM_NOT_ALLOWED).",
   })
   @ApiBody({ schema: updateRoomRequestApiSchema })
+  @ApiError(400, "VALIDATION_ERROR")
+  @ApiError(404, "ROOM_NOT_FOUND")
   @ApiResponse({ status: 200, schema: roomResponseApiSchema })
   @ApiRoomForbidden("NOT_ROOM_OWNER", "PERSONAL_ROOM_NOT_ALLOWED")
   updateRoom(
@@ -126,6 +131,7 @@ export class RoomController {
     description: "방장이 방을 나가려면 먼저 이 API로 위임을 완료해야 한다.",
   })
   @ApiBody({ schema: transferOwnerRequestApiSchema })
+  @ApiError(404, "ROOM_NOT_FOUND")
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   @ApiResponse({ status: 400, schema: errorResponseApiSchema })
   @ApiRoomForbidden("NOT_ROOM_OWNER", "PERSONAL_ROOM_NOT_ALLOWED")
@@ -146,6 +152,8 @@ export class RoomController {
     description:
       "일반 멤버는 나가기. 방장+다른 멤버 존재 시 409(위임 선행). 방장+마지막 멤버면 방 삭제.",
   })
+  @ApiError(400, "VALIDATION_ERROR")
+  @ApiError(404, "ROOM_NOT_FOUND")
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   @ApiResponse({
     status: 409,
@@ -167,6 +175,8 @@ export class RoomController {
     description:
       "정렬: 최근에 장소를 저장한 멤버가 먼저, 핀 없는 멤버는 가입순으로 뒤. 방 목록 ?showUsers=true의 users에도 동일 적용.",
   })
+  @ApiError(400, "VALIDATION_ERROR")
+  @ApiError(404, "ROOM_NOT_FOUND")
   @ApiResponse({ status: 200, schema: roomMemberListResponseApiSchema })
   listMembers(
     @CurrentUser() user: RequestUser,

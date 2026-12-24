@@ -1,7 +1,11 @@
-import { toJsonSchema } from "@valibot/to-json-schema";
 import * as v from "valibot";
 import { COLOR_KEYS } from "../../common/colors/color.constant";
-import type { SchemaObject } from "../../common/swagger/schema";
+import { errorApiSchema } from "../../common/swagger/error-response";
+import {
+  type SchemaObject,
+  toApiSchema,
+  toPatchApiSchema,
+} from "../../common/swagger/schema";
 import { maxGraphemes } from "../../common/text/grapheme";
 
 export const uuidParamSchema = v.pipe(v.string(), v.uuid());
@@ -101,20 +105,15 @@ export const listRoomsQuerySchema = v.object({
 
 export type ListRoomsQuery = v.InferOutput<typeof listRoomsQuerySchema>;
 
-export const createRoomRequestApiSchema = toJsonSchema(
-  createRoomRequestSchema,
-  { errorMode: "ignore" },
-) as SchemaObject;
+export const createRoomRequestApiSchema = toApiSchema(createRoomRequestSchema);
 
-export const updateRoomRequestApiSchema = toJsonSchema(
+export const updateRoomRequestApiSchema = toPatchApiSchema(
   updateRoomRequestSchema,
-  { errorMode: "ignore" },
-) as SchemaObject;
+);
 
-export const transferOwnerRequestApiSchema = toJsonSchema(
+export const transferOwnerRequestApiSchema = toApiSchema(
   transferOwnerRequestSchema,
-  { errorMode: "ignore" },
-) as SchemaObject;
+);
 
 const roomSchema: SchemaObject = {
   type: "object",
@@ -271,10 +270,4 @@ export const okResponseApiSchema: SchemaObject = {
   },
 };
 
-export const errorResponseApiSchema: SchemaObject = {
-  type: "object",
-  properties: {
-    errorCode: { type: "string", example: "OWNER_TRANSFER_REQUIRED" },
-    message: { type: "string" },
-  },
-};
+export const errorResponseApiSchema = errorApiSchema();
