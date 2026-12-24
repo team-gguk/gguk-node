@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable, Logger } from "@nestjs/common";
 import { AppException } from "../../common/exceptions/app.exception";
 import type { GeoCandidate, GeocoderProvider, GeoQuery } from "./geocoder.type";
+import { GeocoderRequestException } from "./geocoder-request.exception";
 
 export const GEOCODER_PROVIDERS = Symbol("GEOCODER_PROVIDERS");
 
@@ -24,6 +25,9 @@ export class GeocoderService {
             err: result.reason,
             provider: this.providers[index].name,
             ...query,
+            ...(result.reason instanceof GeocoderRequestException
+              ? result.reason.diagnostics
+              : {}),
           },
           "Geocoder provider failed",
         );

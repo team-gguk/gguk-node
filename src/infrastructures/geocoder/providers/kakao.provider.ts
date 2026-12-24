@@ -9,6 +9,7 @@ import type {
   GeocoderProvider,
   GeoQuery,
 } from "../geocoder.type";
+import { GeocoderRequestException } from "../geocoder-request.exception";
 import {
   type KakaoAddressDocument,
   type KakaoKeywordDocument,
@@ -60,19 +61,24 @@ export class KakaoProvider implements GeocoderProvider {
     url: string,
     apiKey: string,
   ): Promise<GeoCandidate[]> {
-    const body = await this.requestKakao(url, apiKey);
-    const parsed = v.safeParse(kakaoKeywordSearchResponseSchema, body);
-
-    if (!parsed.success) {
-      throw this.createInvalidResponseException(new v.ValiError(parsed.issues));
-    }
-
-    return parsed.output.documents.map((document) =>
-      this.toGeoCandidate(document),
-    );
+    return this.requestKakao(url, apiKey, (body) => {
+      const parsed = v.safeParse(kakaoKeywordSearchResponseSchema, body);
+      if (!parsed.success) {
+        throw this.createInvalidResponseException(
+          this.validationCause(parsed.issues),
+        );
+      }
+      return parsed.output.documents.map((document) =>
+        this.toGeoCandidate(document),
+      );
+    });
   }
 
-  private async requestKakao(url: string, apiKey: string): Promise<unknown> {
+  private async requestKakao<T>(
+    url: string,
+    apiKey: string,
+    parse: (body: unknown) => T,
+  ): Promise<T> {
     const started = Date.now();
     const signal = AbortSignal.timeout(KAKAO_REQUEST_TIMEOUT_MS);
     const requestUrl = new URL(url);
@@ -102,7 +108,7 @@ export class KakaoProvider implements GeocoderProvider {
         );
       }
 
-      return await this.parseJson(response);
+      return parse(await this.parseJson(response));
     } catch (cause) {
       const error =
         cause instanceof AppException
@@ -113,20 +119,14 @@ export class KakaoProvider implements GeocoderProvider {
               HttpStatus.BAD_GATEWAY,
               { cause },
             );
-      this.logger.warn(
-        {
-          err: error,
-          provider: this.name,
-          endpoint: requestUrl.pathname,
-          query: requestUrl.searchParams.get("query"),
-          durationMs: Date.now() - started,
-          timeoutMs: KAKAO_REQUEST_TIMEOUT_MS,
-          timedOut: signal.aborted,
-          httpStatus: response?.status,
-        },
-        "Kakao request failed",
-      );
-      throw error;
+      throw new GeocoderRequestException(error, {
+        endpoint: requestUrl.pathname,
+        query: requestUrl.searchParams.get("query"),
+        durationMs: Date.now() - started,
+        timeoutMs: KAKAO_REQUEST_TIMEOUT_MS,
+        timedOut: signal.aborted,
+        httpStatus: response?.status,
+      });
     }
   }
 
@@ -140,23 +140,27 @@ export class KakaoProvider implements GeocoderProvider {
 
     try {
       const url = this.createAddressSearchUrl(areaName);
-      const body = await this.requestKakao(url, apiKey);
-      const parsed = v.safeParse(kakaoAddressSearchResponseSchema, body);
-
-      if (!parsed.success) {
-        throw this.createInvalidResponseException(
-          new v.ValiError(parsed.issues),
-        );
-      }
-
-      return this.toAddressCoordinate(parsed.output.documents[0]);
+      return await this.requestKakao(url, apiKey, (body) => {
+        const parsed = v.safeParse(kakaoAddressSearchResponseSchema, body);
+        if (!parsed.success) {
+          throw this.createInvalidResponseException(
+            this.validationCause(parsed.issues),
+          );
+        }
+        return this.toAddressCoordinate(parsed.output.documents[0]);
+      });
     } catch (error) {
-      const failure =
-        error instanceof Error
-          ? error
-          : this.createInvalidResponseException(error);
-      this.logger.debug(
-        { err: failure, provider: this.name, areaName, fallback: "keyword" },
+      // 주소 검색의 오류는 여기서 소비되므로 한 번만 기록한다.
+      this.logger.warn(
+        {
+          err: error,
+          provider: this.name,
+          areaName,
+          fallback: "keyword",
+          ...(error instanceof GeocoderRequestException
+            ? error.diagnostics
+            : {}),
+        },
         "Kakao address lookup failed; falling back to keyword search",
       );
       return undefined;
@@ -205,8 +209,24 @@ export class KakaoProvider implements GeocoderProvider {
     try {
       return await response.json();
     } catch (cause) {
-      throw this.createInvalidResponseException(cause);
+      // JSON 파싱 오류 메시지에 응답 원문 일부가 들어갈 수 있다.
+      throw this.createInvalidResponseException(
+        cause instanceof SyntaxError
+          ? new SyntaxError("Invalid Kakao JSON")
+          : cause,
+      );
     }
+  }
+
+  private validationCause(issues: readonly v.BaseIssue<unknown>[]): Error {
+    // ValiError에는 실제 응답 값(input, path[].input, received)이 포함된다.
+    const fieldPaths = issues.map(
+      (issue) =>
+        issue.path?.map((item) => String(item.key)).join(".") || "<root>",
+    );
+    return Object.assign(new Error("Kakao response schema validation failed"), {
+      fieldPaths,
+    });
   }
 
   private toAddressCoordinate(

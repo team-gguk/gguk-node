@@ -1,5 +1,9 @@
-import { describe, expect, it, jest } from "bun:test";
-import { HttpStatus, ServiceUnavailableException } from "@nestjs/common";
+import { describe, expect, it, jest, spyOn } from "bun:test";
+import {
+  HttpStatus,
+  Logger,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { AppException } from "../../common/exceptions/app.exception";
 import type { GeoCandidate } from "../../infrastructures/geocoder/geocoder.type";
 import type { PlaceService } from "./place.service";
@@ -110,20 +114,35 @@ describe("PlaceWorkerController retry policy", () => {
     expect(save).toHaveBeenCalledWith(TASK, [SUCCESSFUL_MATCH, FAILED_MATCH]);
   });
 
-  it("모든 geocoder 실패는 저장 없이 503으로 재시도한다", async () => {
+  it("모든 geocoder 실패는 저장 없이 503으로 재시도하고 워커는 재시도 정보만 기록한다", async () => {
     const { controller, extractFromUrl, save } = createController();
-    extractFromUrl.mockRejectedValue(
-      new AppException(
-        "GEOCODER_ALL_FAILED",
-        "장소 검색이 모두 실패했습니다.",
-        HttpStatus.BAD_GATEWAY,
-      ),
+    const failure = new AppException(
+      "GEOCODER_ALL_FAILED",
+      "장소 검색이 모두 실패했습니다.",
+      HttpStatus.BAD_GATEWAY,
+      { cause: new Error("diagnostic already logged") },
     );
-
-    await expect(controller.process(TASK)).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
+    extractFromUrl.mockRejectedValue(failure);
+    const warn = spyOn(Logger.prototype, "warn").mockImplementation(
+      () => undefined,
     );
-    expect(save).not.toHaveBeenCalled();
+    try {
+      const error = await controller
+        .process(TASK)
+        .catch((error: unknown) => error);
+      expect(error).toBeInstanceOf(ServiceUnavailableException);
+      if (!(error instanceof ServiceUnavailableException)) throw error;
+      expect(error.cause).toBe(failure);
+      expect(save).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatchObject({
+        errorCode: "GEOCODER_ALL_FAILED",
+        responseStatus: 503,
+      });
+      expect(warn.mock.calls[0]?.[0]).not.toHaveProperty("err");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("fulfilled empty 결과는 재시도하지 않고 acknowledge한다", async () => {

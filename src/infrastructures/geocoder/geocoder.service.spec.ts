@@ -1,5 +1,6 @@
 import "reflect-metadata";
-import { beforeEach, describe, expect, it, jest } from "bun:test";
+import { beforeEach, describe, expect, it, jest, spyOn } from "bun:test";
+import { Logger } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import { AppException } from "../../common/exceptions/app.exception";
@@ -56,6 +57,22 @@ describe("Geocoder", () => {
 
   it("KakaoProvider는 DI 컨테이너에서 해석된다", () => {
     expect(kakao.name).toBe("kakao");
+  });
+
+  it("미구현 Google 검색은 등록하지 않아 정상 카카오 검색에 경고가 없다", async () => {
+    const search = spyOn(kakao, "search").mockResolvedValueOnce([
+      makeCandidate(),
+    ]);
+    const warn = spyOn(Logger.prototype, "warn").mockImplementation(
+      () => undefined,
+    );
+    try {
+      expect(await service.searchAll(query)).toEqual([makeCandidate()]);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      search.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   it("searchAll은 provider 결과를 병합한다", async () => {
