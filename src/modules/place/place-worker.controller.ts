@@ -116,7 +116,11 @@ export class PlaceWorkerController {
       const response = this.toRetryableResponse(error);
       this.logger.warn(
         {
-          err: error,
+          // 각 제공자의 원인은 이미 GeocoderService에서 기록했다.
+          ...(error instanceof AppException &&
+          error.errorCode === "GEOCODER_ALL_FAILED"
+            ? {}
+            : { err: error }),
           roomIds: activeTask.roomIds,
           sourceId: task.sourceId,
           createdBy: task.createdBy,

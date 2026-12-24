@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable, Logger } from "@nestjs/common";
 import { AppException } from "../../common/exceptions/app.exception";
 import type { GeoCandidate, GeocoderProvider, GeoQuery } from "./geocoder.type";
+import { GeocoderRequestException } from "./geocoder-request.exception";
 
 export const GEOCODER_PROVIDERS = Symbol("GEOCODER_PROVIDERS");
 
@@ -20,7 +21,15 @@ export class GeocoderService {
     settled.forEach((result, index) => {
       if (result.status === "rejected") {
         this.logger.warn(
-          `Geocoder provider "${this.providers[index].name}" failed: ${result.reason}`,
+          {
+            err: result.reason,
+            provider: this.providers[index].name,
+            ...query,
+            ...(result.reason instanceof GeocoderRequestException
+              ? result.reason.diagnostics
+              : {}),
+          },
+          "Geocoder provider failed",
         );
       }
     });
@@ -34,6 +43,14 @@ export class GeocoderService {
         "GEOCODER_ALL_PROVIDERS_FAILED",
         "모든 지도 검색 제공자가 실패했습니다.",
         HttpStatus.BAD_GATEWAY,
+        {
+          cause: new AggregateError(
+            settled.flatMap((result) =>
+              result.status === "rejected" ? [result.reason] : [],
+            ),
+            "All geocoder providers failed",
+          ),
+        },
       );
     }
 
