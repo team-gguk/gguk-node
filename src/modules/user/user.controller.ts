@@ -104,7 +104,7 @@ export class UserController {
       sessionId === null
         ? { authUid, legacyUserId: user.id }
         : { authUid, sid: sessionId },
-      body.token,
+      body,
     );
     return { ok: true };
   }

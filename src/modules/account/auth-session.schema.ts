@@ -22,6 +22,9 @@ export const authSessions = pgTable(
     generation: integer().notNull().default(0),
     rotatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
     fcmToken: text(),
+    // 푸시 토큰을 등록한 앱의 버전과 플랫폼. 구버전 앱은 보내지 않아 null일 수 있다.
+    appVersion: text(),
+    platform: text(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },

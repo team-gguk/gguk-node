@@ -8,6 +8,7 @@ import {
 import type { RegisterUserRequest, UpdateProfileRequest } from "./user.dto";
 import { UserRepository } from "./user.repository";
 import type {
+  PushTokenInput,
   PushTokenTarget,
   UserProfileResponse,
   UserProfileRow,
@@ -93,7 +94,10 @@ export class UserService {
     return { ...profile, identities };
   }
 
-  updatePushToken(target: PushTokenTarget, token: string): Promise<void> {
-    return this.userRepository.updatePushToken(target, token);
+  updatePushToken(
+    target: PushTokenTarget,
+    input: PushTokenInput,
+  ): Promise<void> {
+    return this.userRepository.updatePushToken(target, input);
   }
 }

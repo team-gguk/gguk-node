@@ -76,11 +76,15 @@ function setToken(sid: string, token: string) {
     .where(eq(authSessions.id, sid));
 }
 
-function putToken(headers: Record<string, string>, token: string) {
+function putToken(
+  headers: Record<string, string>,
+  token: string,
+  extra: { appVersion?: string; platform?: "ios" | "android" } = {},
+) {
   return fetch(`${baseUrl}/api/v1/users/me/push-token`, {
     method: "PUT",
     headers: { ...headers, "Content-Type": "application/json" },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ token, ...extra }),
   });
 }
 
@@ -247,7 +251,10 @@ describe("세션과 푸시 토큰", () => {
     await expect(
       app
         .get(UserRepository)
-        .updatePushToken({ authUid, legacyUserId: old.id }, randomUUID()),
+        .updatePushToken(
+          { authUid, legacyUserId: old.id },
+          { token: randomUUID() },
+        ),
     ).rejects.toMatchObject({ errorCode: "UNAUTHORIZED" });
     expect(await find(legacySessionId(authUid))).toHaveLength(0);
   });
@@ -304,9 +311,62 @@ describe("세션과 푸시 토큰", () => {
     await expect(
       app
         .get(UserRepository)
-        .updatePushToken({ authUid: before.authUid, sid: before.sid }, token),
+        .updatePushToken(
+          { authUid: before.authUid, sid: before.sid },
+          { token },
+        ),
     ).rejects.toMatchObject({ errorCode: "UNAUTHORIZED" });
     expect(await tokenOf(after.sid)).toBe(token);
+  });
+
+  it("앱 버전과 플랫폼은 보낸 경우에만 저장하고, 생략하면 이전 값을 유지한다", async () => {
+    const a = await issue();
+    await db.insert(users).values({ authUid: a.authUid, nickname: "꾹이" });
+
+    await putToken(bearer(a.pair.accessToken), randomUUID(), {
+      appVersion: "1.2.3",
+      platform: "ios",
+    });
+    expect(await find(a.sid)).toMatchObject([
+      { appVersion: "1.2.3", platform: "ios" },
+    ]);
+
+    await putToken(bearer(a.pair.accessToken), randomUUID());
+    expect(await find(a.sid)).toMatchObject([
+      { appVersion: "1.2.3", platform: "ios" },
+    ]);
+  });
+
+  it("구버전 앱 등록은 같은 토큰일 때만 앱 버전과 플랫폼을 유지한다", async () => {
+    const authUid = randomUUID();
+    await db.insert(users).values({ authUid, nickname: "꾹이" });
+    const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
+    const legacyRow = async () => (await find(legacySessionId(authUid)))[0];
+
+    await putToken(authHeaders(authUid), a, {
+      appVersion: "1.2.3",
+      platform: "ios",
+    });
+    await putToken(authHeaders(authUid), a);
+    expect(await legacyRow()).toMatchObject({
+      fcmToken: a,
+      appVersion: "1.2.3",
+      platform: "ios",
+    });
+
+    await putToken(authHeaders(authUid), b, { platform: "android" });
+    expect(await legacyRow()).toMatchObject({
+      fcmToken: b,
+      appVersion: null,
+      platform: "android",
+    });
+
+    await putToken(authHeaders(authUid), c);
+    expect(await legacyRow()).toMatchObject({
+      fcmToken: c,
+      appVersion: null,
+      platform: null,
+    });
   });
 
   it("동시에 등록해도 모두 성공하고 하나만 남는다", async () => {

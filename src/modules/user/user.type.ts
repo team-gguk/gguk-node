@@ -13,6 +13,12 @@ export type PushTokenTarget =
   | { authUid: string; sid: string }
   | { authUid: string; legacyUserId: string };
 
+export type PushTokenInput = {
+  token: string;
+  appVersion?: string;
+  platform?: "ios" | "android";
+};
+
 export type CreateUserInput = {
   authUid: string;
   nickname: string;

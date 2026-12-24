@@ -49,6 +49,18 @@ export type UpdateProfileRequest = v.InferOutput<
 
 export const updatePushTokenRequestSchema = v.object({
   token: v.pipe(v.string(), v.minLength(1, "token이 필요합니다.")),
+  // 구버전 앱은 보내지 않으므로 선택 항목이다.
+  appVersion: v.optional(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.minLength(1, "appVersion은 비울 수 없습니다."),
+      v.maxLength(32, "appVersion은 32자 이하여야 합니다."),
+    ),
+  ),
+  platform: v.optional(
+    v.picklist(["ios", "android"], "platform은 ios 또는 android여야 합니다."),
+  ),
 });
 export type UpdatePushTokenRequest = v.InferOutput<
   typeof updatePushTokenRequestSchema
