@@ -157,6 +157,7 @@ const pinSchema: SchemaObject = {
     "createdBy",
     "commentCount",
     "createdAt",
+    "canDelete",
   ],
   properties: {
     id: { type: "string", format: "uuid" },
@@ -187,6 +188,11 @@ const pinSchema: SchemaObject = {
       description: "삭제되지 않은 코멘트 수",
     },
     createdAt: { type: "string", format: "date-time" },
+    canDelete: {
+      type: "boolean",
+      description:
+        "요청 유저가 이 핀을 삭제할 수 있는지 (등록자 본인이거나 등록자가 방을 떠난 경우)",
+    },
   },
 };
 

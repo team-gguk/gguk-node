@@ -5,6 +5,7 @@ import { Test } from "@nestjs/testing";
 import { and, count, eq, inArray, isNull } from "drizzle-orm";
 import { AppModule } from "../../../src/app.module";
 import { DatabaseService } from "../../../src/infrastructures/db/database.service";
+import { SessionService } from "../../../src/modules/account/session.service";
 import { CommentRepository } from "../../../src/modules/comment/comment.repository";
 import { PinRepository } from "../../../src/modules/pin/pin.repository";
 import { pins } from "../../../src/modules/pin/pin.schema";
@@ -958,5 +959,250 @@ describe("장소(핀) 삭제", () => {
       method: "DELETE",
     });
     expect(response.status).toBe(400);
+  });
+});
+
+describe("핀 삭제 권한 (등록자 기준)", () => {
+  /** 방장·등록자·일반 멤버를 만든다. 각자 다른 방을 쓸 수 있게 방은 따로 만든다. */
+  async function seedCrew() {
+    const [owner, registrant, member] = await db
+      .insert(users)
+      .values([
+        { authUid: randomUUID(), nickname: "방장" },
+        { authUid: randomUUID(), nickname: "등록자" },
+        { authUid: randomUUID(), nickname: "일반멤버" },
+      ])
+      .returning();
+    return { owner, registrant, member };
+  }
+
+  async function seedRoom(
+    ownerId: string,
+    memberIds: string[],
+    name = "핀 권한 방",
+  ) {
+    const [room] = await db
+      .insert(rooms)
+      .values({ ownerId, type: "shared", name, color: "gray" })
+      .returning();
+    await db
+      .insert(roomMembers)
+      .values(memberIds.map((userId) => ({ roomId: room.id, userId })));
+    return room.id;
+  }
+
+  async function seedPlace() {
+    const [place] = await db
+      .insert(places)
+      .values({
+        provider: "kakao",
+        providerPlaceId: `e2e-owner-${randomUUID()}`,
+        name: "권한 테스트 장소",
+        address: "서울시 성동구",
+        lat: 37.54,
+        lng: 127.05,
+      })
+      .returning();
+    return place.id;
+  }
+
+  async function seedPin(roomId: string, createdBy: string | null) {
+    const placeId = await seedPlace();
+    const [pin] = await db
+      .insert(pins)
+      .values({ roomId, placeId, createdBy })
+      .returning();
+    return pin.id;
+  }
+
+  async function seedComment(pinId: string, createdBy: string) {
+    await db
+      .insert(pinComments)
+      .values({ pinId, createdBy, content: "권한 테스트 코멘트" });
+  }
+
+  const isPinDeleted = async (pinId: string) => {
+    const [row] = await db.select().from(pins).where(eq(pins.id, pinId));
+    return Boolean(row?.deletedAt);
+  };
+
+  const activeCommentCount = (pinId: string) =>
+    db.$count(
+      pinComments,
+      and(eq(pinComments.pinId, pinId), isNull(pinComments.deletedAt)),
+    );
+
+  const leaveRoom = (roomId: string, userId: string) =>
+    db
+      .update(roomMembers)
+      .set({ deletedAt: new Date() })
+      .where(
+        and(eq(roomMembers.roomId, roomId), eq(roomMembers.userId, userId)),
+      );
+
+  const deletePinAs = (pinId: string, authUid: string) =>
+    api(`/api/v1/pins/${pinId}`, authUid, { method: "DELETE" });
+
+  it("등록자가 아닌 멤버와 방장은 403 PIN_DELETE_FORBIDDEN을 받고 핀과 코멘트는 남는다", async () => {
+    const { owner, registrant, member } = await seedCrew();
+    const roomId = await seedRoom(owner.id, [
+      owner.id,
+      registrant.id,
+      member.id,
+    ]);
+    const pinId = await seedPin(roomId, registrant.id);
+    await seedComment(pinId, registrant.id);
+
+    for (const outsider of [member, owner]) {
+      const res = await deletePinAs(pinId, outsider.authUid);
+      expect(res.status).toBe(403);
+      expect((await res.json()).errorCode).toBe("PIN_DELETE_FORBIDDEN");
+    }
+
+    expect(await isPinDeleted(pinId)).toBe(false);
+    expect(await activeCommentCount(pinId)).toBe(1);
+  });
+
+  it("등록자는 삭제할 수 있고 같은 장소의 다른 방 핀과 그 코멘트는 남는다", async () => {
+    const { owner, registrant, member } = await seedCrew();
+    const members = [owner.id, registrant.id, member.id];
+    const roomX = await seedRoom(owner.id, members, "핀 방 X");
+    const roomY = await seedRoom(owner.id, members, "핀 방 Y");
+    const placeId = await seedPlace();
+    const [pinX, pinY] = await db
+      .insert(pins)
+      .values(
+        [roomX, roomY].map((roomId) => ({
+          roomId,
+          placeId,
+          createdBy: registrant.id,
+        })),
+      )
+      .returning({ id: pins.id });
+    await seedComment(pinX.id, registrant.id);
+    await seedComment(pinY.id, registrant.id);
+
+    const res = await deletePinAs(pinX.id, registrant.authUid);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { ok: true } });
+
+    expect(await isPinDeleted(pinX.id)).toBe(true);
+    expect(await activeCommentCount(pinX.id)).toBe(0);
+    expect(await isPinDeleted(pinY.id)).toBe(false);
+    expect(await activeCommentCount(pinY.id)).toBe(1);
+  });
+
+  it("등록자가 방을 나가면 일반 멤버도 방장이 아니어도 삭제할 수 있다", async () => {
+    const { owner, registrant, member } = await seedCrew();
+    const roomId = await seedRoom(owner.id, [
+      owner.id,
+      registrant.id,
+      member.id,
+    ]);
+    const pinId = await seedPin(roomId, registrant.id);
+    await seedComment(pinId, registrant.id);
+    await leaveRoom(roomId, registrant.id);
+
+    const res = await deletePinAs(pinId, member.authUid);
+    expect(res.status).toBe(200);
+    expect(await isPinDeleted(pinId)).toBe(true);
+    expect(await activeCommentCount(pinId)).toBe(0);
+  });
+
+  it("등록자가 탈퇴하면 남은 멤버도 삭제할 수 있다", async () => {
+    const { owner, registrant, member } = await seedCrew();
+    const roomId = await seedRoom(owner.id, [
+      owner.id,
+      registrant.id,
+      member.id,
+    ]);
+    const pinId = await seedPin(roomId, registrant.id);
+
+    const pair = await app.get(SessionService).issue(registrant.authUid);
+    const withdrawRes = await fetch(`${baseUrl}/api/v1/users/me`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${pair.accessToken}` },
+    });
+    expect(withdrawRes.status).toBe(200);
+
+    const res = await deletePinAs(pinId, member.authUid);
+    expect(res.status).toBe(200);
+    expect(await isPinDeleted(pinId)).toBe(true);
+  });
+
+  it("등록자가 방에 다시 들어오면 다른 멤버의 삭제 권한은 다시 막힌다", async () => {
+    const { owner, registrant, member } = await seedCrew();
+    const roomId = await seedRoom(owner.id, [
+      owner.id,
+      registrant.id,
+      member.id,
+    ]);
+    const pinId = await seedPin(roomId, registrant.id);
+    await leaveRoom(roomId, registrant.id);
+
+    // 재가입: 예전 멤버십 행은 soft delete 상태로 두고 새 활성 행을 추가한다
+    await db.insert(roomMembers).values({ roomId, userId: registrant.id });
+    const res = await deletePinAs(pinId, member.authUid);
+    expect(res.status).toBe(403);
+    expect((await res.json()).errorCode).toBe("PIN_DELETE_FORBIDDEN");
+    expect(await isPinDeleted(pinId)).toBe(false);
+  });
+
+  it("목록과 상세의 canDelete는 등록자에게 true, 다른 멤버에게 false이고 등록자가 나가면 다른 멤버에게 true가 된다", async () => {
+    const { owner, registrant, member } = await seedCrew();
+    const roomId = await seedRoom(owner.id, [
+      owner.id,
+      registrant.id,
+      member.id,
+    ]);
+    const pinId = await seedPin(roomId, registrant.id);
+    // 등록자가 없는 핀(createdBy null)도 canDelete가 null이 아닌 boolean이어야 한다
+    const orphanPinId = await seedPin(roomId, null);
+
+    const listCanDelete = async (authUid: string) => {
+      const res = await api(`/api/v1/pins?roomId=${roomId}`, authUid);
+      const { data } = (await res.json()) as {
+        data: Array<{ id: string; canDelete: boolean }>;
+      };
+      return Object.fromEntries(data.map((p) => [p.id, p.canDelete]));
+    };
+    const detailCanDelete = async (authUid: string) => {
+      const res = await api(`/api/v1/pins/${pinId}`, authUid);
+      const { data } = (await res.json()) as {
+        data: { canDelete: boolean };
+      };
+      return data.canDelete;
+    };
+
+    let list = await listCanDelete(registrant.authUid);
+    expect(list[pinId]).toBe(true);
+    expect(list[orphanPinId]).toBe(true);
+    list = await listCanDelete(member.authUid);
+    expect(list[pinId]).toBe(false);
+    expect(list[orphanPinId]).toBe(true);
+    expect(await detailCanDelete(registrant.authUid)).toBe(true);
+    expect(await detailCanDelete(member.authUid)).toBe(false);
+
+    await leaveRoom(roomId, registrant.id);
+    expect((await listCanDelete(member.authUid))[pinId]).toBe(true);
+    expect(await detailCanDelete(member.authUid)).toBe(true);
+    expect((await deletePinAs(orphanPinId, member.authUid)).status).toBe(200);
+  });
+
+  it("저장소 softDelete는 등록자가 아니면 false를 돌려주고 핀과 코멘트를 건드리지 않는다", async () => {
+    const { owner, registrant, member } = await seedCrew();
+    const roomId = await seedRoom(owner.id, [
+      owner.id,
+      registrant.id,
+      member.id,
+    ]);
+    const pinId = await seedPin(roomId, registrant.id);
+    await seedComment(pinId, registrant.id);
+
+    const repository = app.get(PinRepository);
+    expect(await repository.softDelete(pinId, member.id)).toBe(false);
+
+    expect(await isPinDeleted(pinId)).toBe(false);
+    expect(await activeCommentCount(pinId)).toBe(1);
   });
 });

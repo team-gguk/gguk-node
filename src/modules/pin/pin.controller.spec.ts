@@ -34,6 +34,7 @@ describe("PinController Swagger metadata", () => {
       "createdBy",
       "commentCount",
       "createdAt",
+      "canDelete",
     ]);
   });
 });

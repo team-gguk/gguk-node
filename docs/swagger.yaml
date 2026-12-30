@@ -696,7 +696,10 @@ paths:
     delete:
       tags: [Pin]
       summary: 장소(핀) 삭제
-      description: 해당 방에서 핀과 관련 코멘트를 soft delete한다. 핀이 속한 방의 멤버만 삭제할 수 있다.
+      description: >-
+        해당 방에서 핀과 관련 코멘트를 soft delete한다. 등록한 사람만 삭제할 수 있고, 등록자가 방을 나갔거나
+        탈퇴했으면 방의 다른 멤버도 삭제할 수 있다. 방 멤버가 아니면 `403 NOT_ROOM_MEMBER`,
+        삭제 권한이 없으면 `403 PIN_DELETE_FORBIDDEN`이다.
       parameters:
         - $ref: "#/components/parameters/PinId"
       responses:
@@ -1425,7 +1428,7 @@ components:
 
     Pin:
       type: object
-      required: [id, roomId, place, images, createdBy, commentCount, createdAt]
+      required: [id, roomId, place, images, createdBy, commentCount, createdAt, canDelete]
       properties:
         id:
           type: string
@@ -1450,6 +1453,9 @@ components:
         createdAt:
           type: string
           format: date-time
+        canDelete:
+          type: boolean
+          description: 요청 유저가 이 핀을 삭제할 수 있는지 (등록자 본인이거나 등록자가 방을 떠난 경우)
 
     PinAuthor:
       type: object

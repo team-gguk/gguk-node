@@ -1,5 +1,16 @@
 import { Injectable } from "@nestjs/common";
-import { and, asc, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNull,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { BaseRepository } from "../../infrastructures/db/base.repository";
 import { places } from "../place/place.schema";
 import { distanceToPlace } from "../place/place.sql";
@@ -58,6 +69,7 @@ export class PinRepository extends BaseRepository {
         place: places,
         author: PIN_AUTHOR_COLUMNS,
         commentCount: activeCommentCount().mapWith(Number).as("comment_count"),
+        canDelete: sql<boolean>`${this.deletableBy(user.id)}`,
       })
       .from(pins)
       .innerJoin(
@@ -131,6 +143,7 @@ export class PinRepository extends BaseRepository {
         commentCount: activeCommentCount().mapWith(Number).as("comment_count"),
         sourceUrl: sources.originalUrl,
         memberRoomType: sql<RoomType | null>`(${this.memberOfPinRoomSubquery(userId)})`,
+        canDelete: sql<boolean>`${this.deletableBy(userId)}`,
       })
       .from(pins)
       .innerJoin(
@@ -150,8 +163,12 @@ export class PinRepository extends BaseRepository {
   /**
    * 활성 멤버십은 방·유저별 하나다. 단건은 방 타입(비멤버는 null)을 받고,
    * 통합 목록은 접근 가능한 방만 페이지네이션 전에 EXISTS로 거른다.
+   * userId에 pins.createdBy를 넘기면 "핀을 저장한 사람이 지금 그 방 멤버인가"를 본다.
    */
-  private memberOfPinRoomSubquery(userId: string, personalOnly = false) {
+  private memberOfPinRoomSubquery(
+    userId: string | typeof pins.createdBy,
+    personalOnly = false,
+  ) {
     return this.db
       .select({ type: rooms.type })
       .from(roomMembers)
@@ -169,6 +186,17 @@ export class PinRepository extends BaseRepository {
       );
   }
 
+  /**
+   * 핀 삭제 권한의 단일 기준. 등록자 본인이거나, 등록자가 지금 그 방의 활성 멤버가 아니면
+   * (나감·탈퇴·createdBy null) 삭제할 수 있다. createdBy가 null이면 NOT EXISTS가 true라 결과는 항상 boolean이다.
+   */
+  private deletableBy(userId: string) {
+    return or(
+      eq(pins.createdBy, userId),
+      notExists(this.memberOfPinRoomSubquery(pins.createdBy)),
+    );
+  }
+
   /** 핀 + 소속 방 멤버십을 한 쿼리로 조회한다 (복제·접근 기록용). */
   async findActiveByIdForUser(
     pinId: string,
@@ -182,6 +210,7 @@ export class PinRepository extends BaseRepository {
         sourceId: pins.sourceId,
         images: pins.images,
         memberRoomType: sql<RoomType | null>`(${this.memberOfPinRoomSubquery(userId)})`,
+        canDelete: sql<boolean>`${this.deletableBy(userId)}`,
       })
       .from(pins)
       .where(and(eq(pins.id, pinId), isNull(pins.deletedAt)))
@@ -299,6 +328,7 @@ export class PinRepository extends BaseRepository {
             eq(pins.id, pinId),
             isNull(pins.deletedAt),
             exists(this.memberOfPinRoomSubquery(userId)),
+            this.deletableBy(userId),
           ),
         )
         .returning({ id: pins.id });

@@ -110,6 +110,7 @@ describe("PinService.deletePin", () => {
         placeId: "place-id",
         sourceId: null,
         memberRoomType: "shared",
+        canDelete: true,
       })),
       softDelete: jest.fn(async () => true),
     };
@@ -179,6 +180,7 @@ describe("PinService.deletePin", () => {
         placeId: "place-id",
         sourceId: null,
         memberRoomType: null,
+        canDelete: false,
       })),
       softDelete: jest.fn(),
     };
@@ -207,6 +209,44 @@ describe("PinService.deletePin", () => {
     expect(pinRepository.softDelete).not.toHaveBeenCalled();
   });
 
+  it("등록자가 아닌 멤버는 canDelete가 false이면 PIN_DELETE_FORBIDDEN(403)을 받고 softDelete를 호출하지 않는다", async () => {
+    // given
+    const pinRepository = {
+      findActiveByIdForUser: jest.fn(async () => ({
+        id: "pin-id",
+        roomId: "room-id",
+        placeId: "place-id",
+        sourceId: null,
+        memberRoomType: "shared",
+        canDelete: false,
+      })),
+      softDelete: jest.fn(async () => true),
+    };
+    const module = await Test.createTestingModule({
+      providers: [
+        PinService,
+        { provide: PinRepository, useValue: pinRepository },
+        { provide: RoomRepository, useValue: {} },
+        { provide: SourceRepository, useValue: {} },
+        { provide: TasksService, useValue: {} },
+        {
+          provide: NotificationService,
+          useValue: { recordAndNotify: jest.fn() },
+        },
+      ],
+    }).compile();
+    const service = module.get(PinService);
+
+    // when & then
+    const promise = service.deletePin(user, "pin-id");
+    await expect(promise).rejects.toBeInstanceOf(AppException);
+    await expect(promise).rejects.toMatchObject({
+      errorCode: "PIN_DELETE_FORBIDDEN",
+      status: 403,
+    });
+    expect(pinRepository.softDelete).not.toHaveBeenCalled();
+  });
+
   it("softDelete 결과가 false이면 PIN_NOT_FOUND를 던진다", async () => {
     // given
     const pinRepository = {
@@ -216,6 +256,7 @@ describe("PinService.deletePin", () => {
         placeId: "place-id",
         sourceId: null,
         memberRoomType: "shared",
+        canDelete: true,
       })),
       softDelete: jest.fn(async () => false),
     };
