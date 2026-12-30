@@ -46,22 +46,24 @@ export class CommentRepository {
   }
 
   async findActiveComments(pinId: string, offset: number, limit: number) {
+    // 작성 시점 스냅샷을 쓰는 조건. 스냅샷 존재 여부는 author_nickname으로 판정한다 — 아바타는
+    // 작성 당시 "없음"일 수 있어 NULL 자체가 유효한 스냅샷이라 존재 표시로 쓸 수 없다.
+    // 탈퇴한 작성자는 스냅샷 대신 현재 프로필(탈퇴 시 "탈퇴한 사용자"로 바뀐 값)을 보여 준다.
+    // 방만 나간 작성자는 탈퇴하지 않았으므로 스냅샷을 그대로 쓴다.
+    const useSnapshot = sql`(${users.deletedAt} is null and ${pinComments.authorNickname} is not null)`;
     return this.db
       .select({
         id: pinComments.id,
         content: pinComments.content,
         createdAt: pinComments.createdAt,
         authorId: users.id,
-        // 작성 시점 스냅샷 우선, 없으면(마이그레이션 이전 행) 현재 프로필로 폴백.
-        // 스냅샷 존재 여부는 author_nickname으로 판정한다 — 아바타는 작성 당시
-        // "없음"일 수 있어 NULL 자체가 유효한 스냅샷이라 존재 표시로 쓸 수 없다.
-        // 닉네임은 users에서 NOT NULL이라 새 행의 스냅샷에 항상 값이 있다.
+        // 마이그레이션 이전 행(스냅샷 없음)은 현재 프로필로 폴백한다.
         authorNickname:
-          sql<string>`coalesce(${pinComments.authorNickname}, ${users.nickname})`.as(
+          sql<string>`case when ${useSnapshot} then ${pinComments.authorNickname} else ${users.nickname} end`.as(
             "author_nickname",
           ),
         authorAvatar:
-          sql<UserAvatar | null>`case when ${pinComments.authorNickname} is not null then ${pinComments.authorAvatar} else ${users.avatar} end`.as(
+          sql<UserAvatar | null>`case when ${useSnapshot} then ${pinComments.authorAvatar} else ${users.avatar} end`.as(
             "author_avatar",
           ),
       })
