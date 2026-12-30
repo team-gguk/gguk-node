@@ -8,6 +8,7 @@ import { ConfigModule, ConfigService } from "@nestjs/config";
 import { TerminusModule } from "@nestjs/terminus";
 import { LoggerModule } from "nestjs-pino";
 import { RequestContext } from "./common/context/request-context";
+import { serializeLogError } from "./common/logging/error-serializer";
 import { LoggingMiddleware } from "./common/middlewares/logging.middleware";
 import { validateEnv } from "./config/env.schema";
 import { DbKeepAliveService } from "./health/db-keep-alive.service";
@@ -36,6 +37,7 @@ import { UserModule } from "./modules/user/user.module";
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         pinoHttp: {
+          serializers: { err: serializeLogError },
           transport:
             config.get("NODE_ENV") !== "production"
               ? { target: "pino-pretty", options: { singleLine: true } }

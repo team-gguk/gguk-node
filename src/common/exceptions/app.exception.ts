@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus } from "@nestjs/common";
 
 export interface AppExceptionOptions {
+  readonly cause?: unknown;
   /**
    * Internal worker가 백그라운드 재시도(Cloud Tasks 등)를 할지 명시한다.
    * Cloud Tasks는 이 값을 직접 읽지 않으며, worker가 HTTP 응답 상태로 변환한다.
@@ -19,7 +20,7 @@ export class AppException extends HttpException {
     status: HttpStatus,
     options?: AppExceptionOptions,
   ) {
-    super({ errorCode, message }, status);
+    super({ errorCode, message }, status, { cause: options?.cause });
     this.retryable = options?.retryable;
   }
 }

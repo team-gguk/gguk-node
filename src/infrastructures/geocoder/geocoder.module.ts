@@ -1,19 +1,15 @@
 import { Module } from "@nestjs/common";
 import { GEOCODER_PROVIDERS, GeocoderService } from "./geocoder.service";
-import { GoogleProvider } from "./providers/google.provider";
 import { KakaoProvider } from "./providers/kakao.provider";
 
 @Module({
   providers: [
     KakaoProvider,
-    GoogleProvider,
     {
       provide: GEOCODER_PROVIDERS,
-      useFactory: (kakao: KakaoProvider, google: GoogleProvider) => [
-        kakao,
-        google,
-      ],
-      inject: [KakaoProvider, GoogleProvider],
+      // GoogleProvider는 실제 검색 구현 전까지 등록하지 않는다.
+      useFactory: (kakao: KakaoProvider) => [kakao],
+      inject: [KakaoProvider],
     },
     GeocoderService,
   ],

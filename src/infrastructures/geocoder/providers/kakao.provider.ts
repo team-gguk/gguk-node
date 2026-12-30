@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from "@nestjs/common";
+import { HttpStatus, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import * as v from "valibot";
 import { AppException } from "../../../common/exceptions/app.exception";
@@ -9,6 +9,7 @@ import type {
   GeocoderProvider,
   GeoQuery,
 } from "../geocoder.type";
+import { GeocoderRequestException } from "../geocoder-request.exception";
 import {
   type KakaoAddressDocument,
   type KakaoKeywordDocument,
@@ -26,6 +27,7 @@ const KAKAO_REQUEST_TIMEOUT_MS = 5000;
 
 @Injectable()
 export class KakaoProvider implements GeocoderProvider {
+  private readonly logger = new Logger(KakaoProvider.name);
   readonly name = "kakao" as const;
 
   constructor(private readonly configService: ConfigService<Env>) {}
@@ -59,56 +61,73 @@ export class KakaoProvider implements GeocoderProvider {
     url: string,
     apiKey: string,
   ): Promise<GeoCandidate[]> {
-    const body = await this.requestKakao(url, apiKey);
-    const parsed = v.safeParse(kakaoKeywordSearchResponseSchema, body);
-
-    if (!parsed.success) {
-      throw this.createInvalidResponseException();
-    }
-
-    return parsed.output.documents.map((document) =>
-      this.toGeoCandidate(document),
-    );
+    return this.requestKakao(url, apiKey, (body) => {
+      const parsed = v.safeParse(kakaoKeywordSearchResponseSchema, body);
+      if (!parsed.success) {
+        throw this.createInvalidResponseException(
+          this.validationCause(parsed.issues),
+        );
+      }
+      return parsed.output.documents.map((document) =>
+        this.toGeoCandidate(document),
+      );
+    });
   }
 
-  private async requestKakao(url: string, apiKey: string): Promise<unknown> {
-    let response: Response;
+  private async requestKakao<T>(
+    url: string,
+    apiKey: string,
+    parse: (body: unknown) => T,
+  ): Promise<T> {
+    const started = Date.now();
+    const signal = AbortSignal.timeout(KAKAO_REQUEST_TIMEOUT_MS);
+    const requestUrl = new URL(url);
+    let response: Response | undefined;
 
     try {
       response = await fetch(url, {
         headers: { Authorization: `KakaoAK ${apiKey}` },
-        signal: AbortSignal.timeout(KAKAO_REQUEST_TIMEOUT_MS),
+        signal,
       });
-    } catch {
-      throw new AppException(
-        "KAKAO_REQUEST_FAILED",
-        "카카오 장소 검색 요청에 실패했습니다.",
-        HttpStatus.BAD_GATEWAY,
-      );
-    }
 
-    if (response.status === HttpStatus.TOO_MANY_REQUESTS) {
-      throw new AppException(
-        "KAKAO_RATE_LIMITED",
-        "카카오 장소 검색 요청 한도를 초과했습니다.",
-        HttpStatus.TOO_MANY_REQUESTS,
-        // 순간적인 초당 제한일 수 있으므로 Cloud Tasks가 backoff 후 재시도하도록 한다.
-        { retryable: true },
-      );
-    }
+      if (response.status === HttpStatus.TOO_MANY_REQUESTS) {
+        throw new AppException(
+          "KAKAO_RATE_LIMITED",
+          "카카오 장소 검색 요청 한도를 초과했습니다.",
+          HttpStatus.TOO_MANY_REQUESTS,
+          { retryable: true },
+        );
+      }
 
-    if (!response.ok) {
-      throw new AppException(
-        "KAKAO_REQUEST_FAILED",
-        `카카오 장소 검색 요청에 실패했습니다. (status: ${response.status})`,
-        HttpStatus.BAD_GATEWAY,
-        // 우리 쪽 응답은 항상 502로 통일하지만, 카카오가 준 실제 status가 4xx(요청/설정
-        // 문제 등 영구 실패)면 재시도해도 소용없으므로 retryable을 명시적으로 false로 둔다.
-        { retryable: response.status >= 500 },
-      );
-    }
+      if (!response.ok) {
+        throw new AppException(
+          "KAKAO_REQUEST_FAILED",
+          `카카오 장소 검색 요청에 실패했습니다. (status: ${response.status})`,
+          HttpStatus.BAD_GATEWAY,
+          { retryable: response.status >= 500 },
+        );
+      }
 
-    return this.parseJson(response);
+      return parse(await this.parseJson(response));
+    } catch (cause) {
+      const error =
+        cause instanceof AppException
+          ? cause
+          : new AppException(
+              "KAKAO_REQUEST_FAILED",
+              "카카오 장소 검색 요청에 실패했습니다.",
+              HttpStatus.BAD_GATEWAY,
+              { cause },
+            );
+      throw new GeocoderRequestException(error, {
+        endpoint: requestUrl.pathname,
+        query: requestUrl.searchParams.get("query"),
+        durationMs: Date.now() - started,
+        timeoutMs: KAKAO_REQUEST_TIMEOUT_MS,
+        timedOut: signal.aborted,
+        httpStatus: response?.status,
+      });
+    }
   }
 
   private async resolveAddressCoordinate(
@@ -121,15 +140,29 @@ export class KakaoProvider implements GeocoderProvider {
 
     try {
       const url = this.createAddressSearchUrl(areaName);
-      const body = await this.requestKakao(url, apiKey);
-      const parsed = v.safeParse(kakaoAddressSearchResponseSchema, body);
-
-      if (!parsed.success) {
-        throw this.createInvalidResponseException();
-      }
-
-      return this.toAddressCoordinate(parsed.output.documents[0]);
-    } catch {
+      return await this.requestKakao(url, apiKey, (body) => {
+        const parsed = v.safeParse(kakaoAddressSearchResponseSchema, body);
+        if (!parsed.success) {
+          throw this.createInvalidResponseException(
+            this.validationCause(parsed.issues),
+          );
+        }
+        return this.toAddressCoordinate(parsed.output.documents[0]);
+      });
+    } catch (error) {
+      // 주소 검색의 오류는 여기서 소비되므로 한 번만 기록한다.
+      this.logger.warn(
+        {
+          err: error,
+          provider: this.name,
+          areaName,
+          fallback: "keyword",
+          ...(error instanceof GeocoderRequestException
+            ? error.diagnostics
+            : {}),
+        },
+        "Kakao address lookup failed; falling back to keyword search",
+      );
       return undefined;
     }
   }
@@ -175,9 +208,25 @@ export class KakaoProvider implements GeocoderProvider {
   private async parseJson(response: Response): Promise<unknown> {
     try {
       return await response.json();
-    } catch {
-      throw this.createInvalidResponseException();
+    } catch (cause) {
+      // JSON 파싱 오류 메시지에 응답 원문 일부가 들어갈 수 있다.
+      throw this.createInvalidResponseException(
+        cause instanceof SyntaxError
+          ? new SyntaxError("Invalid Kakao JSON")
+          : cause,
+      );
     }
+  }
+
+  private validationCause(issues: readonly v.BaseIssue<unknown>[]): Error {
+    // ValiError에는 실제 응답 값(input, path[].input, received)이 포함된다.
+    const fieldPaths = issues.map(
+      (issue) =>
+        issue.path?.map((item) => String(item.key)).join(".") || "<root>",
+    );
+    return Object.assign(new Error("Kakao response schema validation failed"), {
+      fieldPaths,
+    });
   }
 
   private toAddressCoordinate(
@@ -230,13 +279,13 @@ export class KakaoProvider implements GeocoderProvider {
     return distance;
   }
 
-  private createInvalidResponseException(): AppException {
+  private createInvalidResponseException(cause?: unknown): AppException {
     return new AppException(
       "KAKAO_RESPONSE_INVALID",
       "카카오 장소 검색 응답 형식이 올바르지 않습니다.",
       HttpStatus.BAD_GATEWAY,
       // 같은 요청은 재시도해도 같은 파싱 오류를 반복할 뿐이라 영구 실패로 취급한다.
-      { retryable: false },
+      { retryable: false, cause },
     );
   }
 }

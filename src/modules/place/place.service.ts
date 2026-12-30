@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { AppException } from "../../common/exceptions/app.exception";
 import { AiService } from "../../infrastructures/ai/ai.service";
 import type { ContentPart } from "../../infrastructures/ai/ai.type";
@@ -22,6 +22,7 @@ import {
   reelExtractionSchema,
 } from "./place.type";
 import { isNonPlaceCandidate } from "./place.util";
+import { geocodePlaceQueries } from "./place-geocoding";
 
 const PROVIDER_PRIORITY: Record<GeoCandidate["provider"], number> = {
   kakao: 0,
@@ -120,28 +121,8 @@ Respond in the same language as the source content (use Korean when the content 
     }
 
     const geocodeStarted = Date.now();
-    const settled = await Promise.allSettled(
-      queries.map((query) =>
-        this.geocoderService.searchAll({
-          placeName: query.place_name,
-          areaName: query.area_name,
-          areaType: query.area_type,
-        }),
-      ),
-    );
+    const settled = await geocodePlaceQueries(queries, this.geocoderService);
     const geocodeMs = Date.now() - geocodeStarted;
-
-    // 전부 reject된 경우만 인프라 오류로 취급(부분 실패·결과 없음은 정상 데이터).
-    const anyFulfilled = settled.some(
-      (result) => result.status === "fulfilled",
-    );
-    if (!anyFulfilled) {
-      throw new AppException(
-        "GEOCODER_ALL_FAILED",
-        "장소 검색이 모두 실패했습니다.",
-        HttpStatus.BAD_GATEWAY,
-      );
-    }
 
     const imagesByPlace = this.groupImagesByPlace(imagePlaces, images, queries);
     const matches = queries.map((query, index) => {
