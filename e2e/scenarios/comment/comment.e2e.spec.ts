@@ -340,7 +340,7 @@ describe("POST /api/v1/pins/:pinId/comments", () => {
 });
 
 describe("GET /api/v1/pins/:pinId/comments", () => {
-  it("최신 페이지를 오래된 순으로 반환하고 탈퇴 작성자 정보를 유지한다", async () => {
+  it("최신 페이지를 오래된 순으로 반환하고 방을 나간 작성자 정보를 유지한다", async () => {
     const response = await api(
       `${commentPath(pagedPinId)}?page=0&pageSize=2`,
       ownerAuthUid,

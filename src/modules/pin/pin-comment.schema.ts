@@ -26,6 +26,7 @@ export const pinComments = pgTable(
     content: text().notNull(),
     // 작성 시점의 작성자 프로필 스냅샷 (QA 스펙 EC-016: 작성 당시로 표시).
     // 이후 닉네임·아바타가 바뀌어도 과거 코멘트는 이 값으로 보인다.
+    // 단, 탈퇴한 작성자는 조회할 때 이 값 대신 "탈퇴한 사용자"로 보인다.
     authorNickname: varchar({ length: 15 }),
     authorAvatar: jsonb().$type<UserAvatar>(),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),

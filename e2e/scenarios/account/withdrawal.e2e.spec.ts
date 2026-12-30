@@ -579,4 +579,120 @@ describe("DELETE /api/v1/users/me", () => {
     );
     expect(comments.map((c) => c.authorNickname)).toEqual(["방장", "방장"]);
   });
+
+  it("탈퇴한 작성자의 코멘트만 탈퇴한 사용자로 보이고 다른 작성자는 작성 시점 정보를 유지한다", async () => {
+    const [withdrawing, reader, third] = await Promise.all([
+      login(),
+      login(),
+      login(),
+    ]);
+    const [withdrawingProfile, readerProfile, thirdProfile] = await db
+      .insert(users)
+      .values([
+        {
+          authUid: withdrawing.uid,
+          nickname: "탈퇴예정",
+          avatar: { color: "red" },
+        },
+        { authUid: reader.uid, nickname: "남은멤버" },
+        {
+          authUid: third.uid,
+          nickname: "현재닉네임",
+          avatar: { color: "blue" },
+        },
+      ])
+      .returning();
+    const [room] = await db
+      .insert(rooms)
+      .values({
+        ownerId: readerProfile.id,
+        type: "shared",
+        name: "공동방",
+        color: "red",
+      })
+      .returning();
+    await db.insert(roomMembers).values(
+      [withdrawingProfile, readerProfile, thirdProfile].map((profile) => ({
+        roomId: room.id,
+        userId: profile.id,
+      })),
+    );
+    const [place] = await db
+      .insert(places)
+      .values({
+        provider: "kakao",
+        providerPlaceId: randomUUID(),
+        name: "카페",
+        address: "서울",
+        lat: 37,
+        lng: 127,
+      })
+      .returning();
+    const [pin] = await db
+      .insert(pins)
+      .values({
+        roomId: room.id,
+        placeId: place.id,
+        createdBy: readerProfile.id,
+      })
+      .returning();
+    await db.insert(pinComments).values([
+      {
+        pinId: pin.id,
+        createdBy: withdrawingProfile.id,
+        content: "탈퇴 전 코멘트",
+        authorNickname: "예전닉",
+        authorAvatar: { color: "pink" },
+      },
+      {
+        pinId: pin.id,
+        createdBy: thirdProfile.id,
+        content: "세 번째 코멘트",
+        authorNickname: "스냅샷닉",
+        authorAvatar: { color: "green" },
+      },
+    ]);
+    const readComments = async () => {
+      const response = await fetch(
+        `${baseUrl}/api/v1/pins/${pin.id}/comments`,
+        { headers: { authorization: reader.bearer } },
+      );
+      expect(response.status).toBe(200);
+      return (await response.json()).data as {
+        id: string;
+        content: string;
+        author: {
+          id: string;
+          nickname: string;
+          avatar: { color: string } | null;
+        };
+      }[];
+    };
+    const byContent = (
+      comments: Awaited<ReturnType<typeof readComments>>,
+      content: string,
+    ) => comments.find((comment) => comment.content === content);
+
+    const before = await readComments();
+    expect(byContent(before, "탈퇴 전 코멘트")?.author).toMatchObject({
+      nickname: "예전닉",
+      avatar: { color: "pink" },
+    });
+
+    expect((await withdraw(withdrawing.bearer)).status).toBe(200);
+    const after = await readComments();
+    expect(after.map((c) => [c.id, c.content]).sort()).toEqual(
+      before.map((c) => [c.id, c.content]).sort(),
+    );
+    expect(byContent(after, "탈퇴 전 코멘트")?.author).toMatchObject({
+      id: withdrawingProfile.id,
+      nickname: "탈퇴한 사용자",
+      avatar: null,
+    });
+    expect(byContent(after, "세 번째 코멘트")?.author).toMatchObject({
+      id: thirdProfile.id,
+      nickname: "스냅샷닉",
+      avatar: { color: "green" },
+    });
+  });
 });

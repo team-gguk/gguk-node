@@ -770,7 +770,11 @@ describe("POST /auth/login — 기존 회원으로 게스트 데이터 이관", 
       { ...notice, recipientId: to.id, key: "same" },
     ]);
 
-    expect(await signedIn(await login(sub, current.authorization))).toBe(owner);
+    const loggedIn = await login(sub, current.authorization);
+    const { data: issued } = (await loggedIn.clone().json()) as {
+      data: { accessToken: string };
+    };
+    expect(await signedIn(loggedIn)).toBe(owner);
     expect(await activeProfiles(owner)).toMatchObject([
       { id: to.id, nickname: "기존회원" },
     ]);
@@ -823,6 +827,19 @@ describe("POST /auth/login — 기존 회원으로 게스트 데이터 이관", 
       placeId,
       pinId: original.id,
     });
+    const read = await fetch(`${baseUrl}/api/v1/pins/${original.id}/comments`, {
+      headers: { authorization: `Bearer ${issued.accessToken}` },
+    });
+    expect(read.status).toBe(200);
+    const { data: merged } = (await read.json()) as {
+      data: {
+        content: string;
+        author: { nickname: string; avatar: unknown };
+      }[];
+    };
+    expect(
+      merged.find((c) => c.content === "게스트 기록")?.author,
+    ).toMatchObject({ nickname: "예전닉네임", avatar: { color: "pink" } });
   });
 
   it("공동방의 방장과 멤버십을 이전하고 초대가 중복되면 기존 회원의 링크를 남긴다", async () => {
