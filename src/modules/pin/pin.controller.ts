@@ -121,11 +121,11 @@ export class PinController {
   @ApiOperation({
     summary: "장소(핀) 삭제",
     description:
-      "해당 방에서 핀과 관련 코멘트를 soft delete한다. 방 멤버만 삭제 가능.",
+      "해당 방에서 핀과 관련 코멘트를 soft delete한다. 등록한 사람만 삭제할 수 있고, 등록자가 방을 나갔거나 탈퇴했으면 방의 다른 멤버도 삭제할 수 있다. 방장이라도 등록자가 방에 남아 있으면 삭제할 수 없다.",
   })
   @ApiResponse({ status: 200, schema: okResponseApiSchema })
   @ApiResponse({ status: 400, schema: errorResponseApiSchema })
-  @ApiRoomForbidden("NOT_ROOM_MEMBER")
+  @ApiRoomForbidden("NOT_ROOM_MEMBER", "PIN_DELETE_FORBIDDEN")
   @ApiResponse({ status: 404, schema: errorResponseApiSchema })
   async deletePin(
     @CurrentUser() user: RequestUser,

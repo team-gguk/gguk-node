@@ -60,6 +60,8 @@ export type PinResponse = {
   createdBy: PinAuthorResponse | null;
   commentCount: number;
   createdAt: Date;
+  /** 요청 유저가 이 핀을 삭제할 수 있는지(등록자 본인이거나 등록자가 방을 떠난 경우). */
+  canDelete: boolean;
 };
 
 export type PinDetailResponse = PinResponse & {
@@ -107,6 +109,7 @@ export type PinRow = {
 /** 요청 유저 관점의 핀 조회 행 — 소속 방 멤버십 검증을 본 쿼리에서 함께 내린다. */
 export type PinForUserRow = PinRow & {
   memberRoomType: RoomType | null;
+  canDelete: boolean;
 };
 
 /** 복제 대상 방 검증 행 — 활성 방 존재와 요청 유저 멤버십을 한 쿼리로 판정한다. */
@@ -124,6 +127,7 @@ export type PinJoinRow = {
   place: PlaceRow;
   author: AuthorJoinRow;
   commentCount: number;
+  canDelete: boolean;
 };
 
 export function toPlaceResponse(row: PlaceRow): PlaceResponse {
@@ -163,5 +167,6 @@ export function toPinResponse(row: PinJoinRow): PinResponse {
     createdBy: author,
     commentCount: row.commentCount,
     createdAt: row.createdAt,
+    canDelete: row.canDelete,
   };
 }

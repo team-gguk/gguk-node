@@ -260,9 +260,17 @@ export class PinService {
   /**
    * 장소(핀) 삭제. 해당 방에서 핀과 관련 코멘트를 soft delete한다.
    * 방 멤버십을 검증하고, 멤버가 아니면 403, 핀이 없으면 404를 던진다.
+   * 등록자 본인이거나 등록자가 방을 떠난 핀만 삭제할 수 있고, 아니면 방장이라도 403(PIN_DELETE_FORBIDDEN).
    */
   async deletePin(user: RoomUser, pinId: string): Promise<void> {
-    await this.findActivePinForUser(pinId, user);
+    const pin = await this.findActivePinForUser(pinId, user);
+    if (!pin.canDelete) {
+      throw new AppException(
+        "PIN_DELETE_FORBIDDEN",
+        "등록한 사람만 장소를 삭제할 수 있습니다.",
+        HttpStatus.FORBIDDEN,
+      );
+    }
     const deleted = await this.pinRepository.softDelete(pinId, user.id);
     if (!deleted) {
       throw this.pinNotFound();
