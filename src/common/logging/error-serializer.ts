@@ -11,13 +11,26 @@ function serialize(value: unknown, seen: WeakSet<object>): unknown {
   if (seen.has(value)) return { type: "CircularError" };
   seen.add(value);
   const err = value as Error & {
+    status?: unknown;
+    statusCode?: unknown;
+    syscall?: unknown;
+    errno?: unknown;
+    port?: unknown;
     code?: unknown;
     errorCode?: unknown;
     retryable?: unknown;
     fieldPaths?: unknown;
   };
   const result = {
-    type: err.name,
+    type: err.name === "Error" ? err.constructor.name : err.name,
+    status: typeof err.status === "number" ? err.status : undefined,
+    statusCode: typeof err.statusCode === "number" ? err.statusCode : undefined,
+    syscall: typeof err.syscall === "string" ? err.syscall : undefined,
+    errno:
+      typeof err.errno === "number" || typeof err.errno === "string"
+        ? err.errno
+        : undefined,
+    port: typeof err.port === "number" ? err.port : undefined,
     message: err.message,
     stack: err.stack,
     code: typeof err.code === "string" ? err.code : undefined,

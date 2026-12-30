@@ -94,7 +94,35 @@ describe("Place geocoding diagnostics", () => {
     );
     expect(failure).toMatchObject({
       errorCode: "GEOCODER_ALL_FAILED",
+      retryable: true,
       cause: expect.any(AggregateError),
+    });
+  });
+
+  it.each([
+    [400, 403, false],
+    [400, 429, true],
+    [403, 500, true],
+  ] as const)("카카오 %i, %i 실패의 재시도 여부를 집계한다", async (first, second, retryable) => {
+    spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+    spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: first }))
+      .mockResolvedValueOnce(new Response(null, { status: second }));
+    const geocoder = new GeocoderService([
+      new KakaoProvider(new ConfigService<Env>({ KAKAO_REST_API_KEY: "test" })),
+    ]);
+
+    await expect(
+      geocodePlaceQueries([query, query], geocoder),
+    ).rejects.toMatchObject({
+      errorCode: "GEOCODER_ALL_FAILED",
+      retryable,
+      cause: {
+        errors: [
+          expect.objectContaining({ retryable: false }),
+          expect.objectContaining({ retryable }),
+        ],
+      },
     });
   });
 

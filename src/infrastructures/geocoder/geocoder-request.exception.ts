@@ -21,3 +21,20 @@ export class GeocoderRequestException extends AppException {
     });
   }
 }
+
+export function geocoderFailureOptions(
+  results: readonly PromiseSettledResult<unknown>[],
+  message: string,
+) {
+  const errors: unknown[] = results.flatMap((result) =>
+    result.status === "rejected" ? [result.reason] : [],
+  );
+  return {
+    cause: new AggregateError(errors, message),
+    retryable: errors.some((error) =>
+      error instanceof AppException
+        ? (error.retryable ?? error.getStatus() >= 500)
+        : true,
+    ),
+  };
+}

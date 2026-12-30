@@ -1,6 +1,7 @@
 import { HttpStatus } from "@nestjs/common";
 import { AppException } from "../../common/exceptions/app.exception";
 import type { GeocoderService } from "../../infrastructures/geocoder/geocoder.service";
+import { geocoderFailureOptions } from "../../infrastructures/geocoder/geocoder-request.exception";
 import type { PlaceQuery } from "./place.type";
 
 export async function geocodePlaceQueries(
@@ -25,14 +26,7 @@ export async function geocodePlaceQueries(
       "GEOCODER_ALL_FAILED",
       "장소 검색이 모두 실패했습니다.",
       HttpStatus.BAD_GATEWAY,
-      {
-        cause: new AggregateError(
-          settled.flatMap((result) =>
-            result.status === "rejected" ? [result.reason] : [],
-          ),
-          "All place queries failed",
-        ),
-      },
+      geocoderFailureOptions(settled, "All place queries failed"),
     );
   }
 

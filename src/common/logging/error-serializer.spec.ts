@@ -31,3 +31,32 @@ it("실제 Pino HTTP 로그는 중첩 원인 코드와 필드 경로만 보존�
   ]);
   expect(log).not.toContain("SECRET_");
 });
+
+it("HTTP 상태와 하위 네트워크 진단 정보만 보존한다", () => {
+  class ConnectionError extends Error {}
+  const cause = Object.assign(new ConnectionError("connect failed"), {
+    syscall: "connect",
+    errno: -61,
+    port: 5432,
+    address: "SECRET_ADDRESS",
+    hostname: "SECRET_HOST",
+  });
+  const failure = Object.assign(new Error("failed", { cause }), {
+    status: 502,
+    statusCode: 503,
+    query: "SECRET_QUERY",
+    params: ["SECRET_PARAM"],
+  });
+  const result = serializeLogError(failure);
+  expect(result).toMatchObject({
+    status: 502,
+    statusCode: 503,
+    cause: {
+      type: "ConnectionError",
+      syscall: "connect",
+      errno: -61,
+      port: 5432,
+    },
+  });
+  expect(JSON.stringify(result)).not.toContain("SECRET_");
+});
